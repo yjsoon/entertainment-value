@@ -229,7 +229,7 @@ struct RecapView: View {
                             }
                         }
                         .buttonStyle(.plain)
-                        .accessibilityLabel(item.title + (rating(of: item).map { ", \($0.formatted()) stars" } ?? ""))
+                        .accessibilityLabel(item.title + (rating(of: item).map { ", \($0.formatted()) stars" } ?? ", No rating"))
                     }
                 }
             }
