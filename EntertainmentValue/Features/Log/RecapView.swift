@@ -65,6 +65,8 @@ struct RecapView: View {
                         .foregroundStyle(Theme.muted)
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 40)
+                    // Subscriptions still cost something in a quiet month.
+                    value(summary)
                 } else {
                     headline(recap, summary: summary)
                     stats(recap)
