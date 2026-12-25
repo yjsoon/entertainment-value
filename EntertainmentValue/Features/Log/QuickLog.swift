@@ -9,8 +9,10 @@ enum QuickAction {
     case toggle
     /// "+5%" or "+20 pages".
     case step
-    /// A typed percentage or page, by the item's progress mode.
-    case setPosition(Double)
+    /// A typed percentage.
+    case setPercent(Double)
+    /// A typed page.
+    case setPage(Int)
     case finish
     /// Finishes a film, or reopens the rating of one already watched.
     case watched
@@ -241,12 +243,10 @@ struct QuickLog: View {
                 } else {
                     rateIfFinished(try library.addPercent(to: item, on: day), before: before)
                 }
-            case let .setPosition(value):
-                if item.progressMode == .pages {
-                    rateIfFinished(try library.setPage(Int(min(value, Double(HoldSheet.pageCeiling))), on: item, day: day), before: before)
-                } else {
-                    rateIfFinished(try library.setPercent(value, on: item, day: day), before: before)
-                }
+            case let .setPercent(value):
+                rateIfFinished(try library.setPercent(value, on: item, day: day), before: before)
+            case let .setPage(page):
+                rateIfFinished(try library.setPage(min(page, HoldSheet.pageCeiling), on: item, day: day), before: before)
             case .finish:
                 rate(RatingTarget(log: try library.finish(item, on: day), before: before))
             case .watched:

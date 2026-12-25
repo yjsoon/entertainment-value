@@ -346,7 +346,7 @@ private struct DaySection: View {
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("Change \(title)")
-                    .accessibilityIdentifier("change.\(day.formatted(.iso8601.year().month().day()))")
+                    .accessibilityIdentifier("change.\(dayKey)")
                 }
             }
             .frame(minHeight: 44)
@@ -379,6 +379,12 @@ private struct DaySection: View {
         .padding(.horizontal, 4)
     }
 
+    /// "2026-12-24" in the current time zone, for the demo tour.
+    private var dayKey: String {
+        let parts = Calendar.current.dateComponents([.year, .month, .day], from: day)
+        return String(format: "%04d-%02d-%02d", parts.year ?? 0, parts.month ?? 0, parts.day ?? 0)
+    }
+
     private var title: String {
         let calendar = Calendar.current
         if calendar.isDateInToday(day) { return "Today" }
@@ -407,6 +413,18 @@ struct LogThumb: View {
         VStack(spacing: 4) {
             ArtworkView(url: item.artworkURL, kind: item.kind, cornerRadius: 7)
                 .frame(width: width - 8, height: (width - 8) * 1.5)
+                .overlay(alignment: .bottom) {
+                    // Without a cover, the title tells two of a kind apart.
+                    if item.artworkURL == nil {
+                        Text(item.title)
+                            .font(.caption2.weight(.bold))
+                            .foregroundStyle(item.kind.onColor)
+                            .lineLimit(2)
+                            .multilineTextAlignment(.center)
+                            .minimumScaleFactor(0.7)
+                            .padding(4)
+                    }
+                }
             Text(note)
                 .font(.caption.weight(.bold))
                 .foregroundStyle(log.rating == nil ? Theme.ink : item.kind.color)

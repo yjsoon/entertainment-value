@@ -325,7 +325,8 @@ struct HoldSheet: View {
     }
 
     private func nudge(by step: Double) {
-        let current = Double(draft.replacingOccurrences(of: ",", with: ".")) ?? 0
+        let typed = Double(draft.replacingOccurrences(of: ",", with: ".")) ?? 0
+        let current = typed.isFinite ? typed : 0
         let upper = Double(item.progressMode == .pages ? item.pageCount ?? Self.pageCeiling : 100)
         draft = String(Int(min(max(0, current + step), upper)))
     }
@@ -339,13 +340,13 @@ struct HoldSheet: View {
                 errorMessage = "Type a page number, like 120."
                 return
             }
-            act(.setPosition(Double(page)))
+            act(.setPage(page))
         } else {
             guard let value = Double(text), (0...100).contains(value) else {
                 errorMessage = "Type a percentage from 0 to 100."
                 return
             }
-            act(.setPosition(value))
+            act(.setPercent(value))
         }
         fieldFocused = false
         if log?.kind != .finished { dismiss() }
