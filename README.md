@@ -1,42 +1,38 @@
 # Entertainment Value
 
-Entertainment Value is a local-first entertainment tracker for iPhone and iPad. It keeps a durable history of books, comics, movies, TV shows, games, and podcasts: what you plan to consume, each session, and when you finished.
+Entertainment Value (EVal) is an iPhone app for logging what you watch, read, play and listen to, and for seeing what your entertainment subscriptions cost you per hour of use.
 
-The app is built with SwiftUI and SwiftData for iOS 26. It has no third-party dependencies and no backend. Its data model is intentionally ready for a later private CloudKit configuration, while portable CSV archives remain the long-term interoperability format.
+It is built with SwiftUI and SwiftData for iOS 26, with no third-party dependencies and no backend.
 
-## What it tracks
+## The app
 
-- One canonical library item with repeatable reading, watching, playing, or listening cycles.
-- Timestamped sessions, optional progress, lifecycle events, half-star ratings, notes, tags, favorites, and manual or smart lists.
-- TV seasons and episodes, comic volumes and issues, podcast episodes, and notable quotes.
-- Calendar week, month, and year summaries that preserve sessions while collapsing repeated titles for display.
-- Cover metadata from TMDB, Open Library, RAWG, and Apple Podcasts, with offline artwork caching and manual entry when a provider is unavailable.
-- Staged Sofa CSV, Overcast CSV, and podcast OPML imports; portable CSV archives and full-fidelity JSON backups.
+- **Today** is a daily check-in. Everything you're in the middle of gets one row and one control: "+" for an episode of a show or podcast (so "Andor ×2", with no episode numbers), "Read", "+5%" or a typed percentage for a book, "Played" for a game and "Watched" for a film. Tapping again undoes it. A row you've logged takes a tint of its medium's colour, and the dots in the header fill in as you go. Finishing something opens a half-star rating dial and an optional one-line note.
+- **Log** (from Today, or inside Library) shows each day's chips ("Andor ×2", "Piranesi 38 → 43%", "Glass Onion finished"), a strip of the month's days coloured by what you did most, and the month's flower in the six colours of the app icon. Empty days fold into a line with an "Add" button, which opens the check-in for that day.
+- **Value** shows what your subscriptions cost per hour you used them this month, a bar split by what each one cost, and each service as a card, cheapest per hour first. Annual plans are spread across twelve months, shared plans count only your share, trials cost nothing, and foreign prices use the exchange rate you entered at the time. Services you paid for and didn't use are marked "Idle". Things you bought outright show what they've cost per hour so far.
+- **Library** is a shelf of everything you've added, filtered by status, with each title in a fixed two-line slot so the rows line up.
+- Tapping any item opens its **edit screen**: the title, how a book counts progress (just "read", a percentage or pages), where it's from (a subscription, bought, the library, borrowed, a gift or free), its status and its history, where any day can be removed.
+- **+** searches films, TV, books, games and podcasts at once. Anything missing can be added by hand.
 
-## Status
+There is one log per item per day. Each records how its time was worked out: measured (you picked a length), derived (from runtime or page count) or estimated (a typical length for the medium, or a reading speed of 40 pages an hour). Logs are linked to a service automatically, using the item's own service first and then the service you last used for that kind of thing.
 
-Entertainment Value is under active development. The first milestones establish the versioned history model, native metadata clients, offline artwork, import/export, and the Liquid Glass interface.
+The typeface is [Bricolage Grotesque](https://github.com/ateliertriay/bricolage), bundled as static cuts under the SIL Open Font License (`EntertainmentValue/Resources/Fonts/OFL.txt`).
 
 ## Requirements
 
 - Xcode 26
-- iOS 26 or iPadOS 26
-- A development team for device builds
+- iOS 26
 
-Clone the repository, open `EntertainmentValue.xcodeproj`, choose the `EntertainmentValue` scheme and an iOS 26 destination, then run. TMDB and RAWG search need developer credentials; everything else, including manual entry, remains usable without them. See [Setup](docs/SETUP.md) for signing, API-key, and test instructions.
+Open `EntertainmentValue.xcodeproj`, choose the `EntertainmentValue` scheme and an iOS 26 simulator, then run.
 
-## Principles
+Film and TV search uses TMDB, and game search uses RAWG. Copy `Configuration/Secrets.xcconfig.local.example` to `Configuration/Secrets.xcconfig.local` and fill in `TMDB_READ_ACCESS_TOKEN` and `RAWG_API_KEY`. Books (Open Library) and podcasts (Apple Podcasts) need no keys, and manual entry always works.
 
-- Sessions and lifecycle events are archival truth; current status is a rebuildable projection.
-- The app remains useful with no network connection and every item can be entered manually.
-- Export formats are documented, versioned, and based on stable UUIDs.
-- Provider credentials and private podcast feed URLs never enter portable exports.
+## Tests
 
-The portable multi-file CSV package is the archive of record for moving data between apps. The versioned JSON format is for exact Entertainment Value restore; private podcast feed URLs can be included only in its separately encrypted block. See [Data portability and privacy](docs/DATA_PORTABILITY.md) for the contract and import limitations.
+The value maths, logging rules and store are covered by unit tests in `EntertainmentValueTests`. Every push runs the build and tests on a macOS runner (`.github/workflows/ios-build.yml`).
 
-## Architecture
+## Data
 
-Entertainment Value currently stores data only on the device. CloudKit is deliberately disabled, not silently active. The schema and service boundaries are shaped to make a future private-database sync migration possible; see [Architecture](docs/ARCHITECTURE.md).
+Everything is stored on the device. CloudKit is switched off for now; the model gives every stored property a default so that private sync can be turned on later.
 
 ## License
 
