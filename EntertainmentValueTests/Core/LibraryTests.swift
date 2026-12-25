@@ -27,8 +27,7 @@ struct LibraryTests {
     var library: Library
 
     init() throws {
-        let schema = Schema([Item.self, Log.self, Service.self, Purchase.self])
-        container = try ModelContainer(for: schema, configurations: ModelConfiguration(isStoredInMemoryOnly: true))
+        container = try LibraryStore.makeContainer(url: nil)
         library = Library(context: container.mainContext)
         library.now = { [clock] in clock.date }
     }
@@ -369,15 +368,15 @@ struct LibraryTests {
 
     @Test("A new service moves this month's days, not earlier months")
     func serviceKeepsEarlierMonths() throws {
-        let spotify = Service(name: "Spotify")
-        let apple = Service(name: "Apple Podcasts")
+        let spotify = Service(name: "Spotify", startedAt: .distantPast)
+        let apple = Service(name: "Apple Podcasts", startedAt: .distantPast)
         container.mainContext.insert(spotify)
         container.mainContext.insert(apple)
         let show = insert(Item(kind: .podcast, title: "Search Engine", status: .active))
-        try library.setService(spotify.id, freeReason: nil, for: show)
+        try library.setPaid(.service(spotify.id), for: show)
         let september = try #require(try library.addEpisodes(1, to: show, on: clock.date.addingTimeInterval(-30 * 86_400)))
         let october = try #require(try library.addEpisodes(1, to: show))
-        try library.setService(apple.id, freeReason: nil, for: show)
+        try library.setPaid(.service(apple.id), for: show)
         #expect(october.serviceID == apple.id)
         #expect(september.serviceID == spotify.id)
     }
@@ -472,14 +471,345 @@ struct LibraryTests {
         #expect(book.status == .active)
     }
 
+    // MARK: Recording from an agent or an import
+
+    private var today: Date { Calendar.current.startOfDay(for: clock.date) }
+    private func daysAgo(_ days: Int) -> Date { Calendar.current.date(byAdding: .day, value: -days, to: today)! }
+
+    @Test("A recorded day merges with a tapped one without adding up")
+    func recordMerges() throws {
+        let show = insert(Item(kind: .tv, title: "Andor", runtimeMinutes: 50, status: .active))
+        try library.addEpisodes(1, to: show)
+        let entry = LogEntry(day: today, kind: .episode, count: 3, minutes: 120, durationSource: .measured)
+        try library.record(entry, for: show, paid: .unknown, by: .agent)
+        let log = try library.record(entry, for: show, paid: .unknown, by: .agent)
+        #expect(show.logs?.count == 1)
+        #expect(log.count == 3)
+        #expect(log.minutes == 120)
+        #expect(log.durationSource == .measured)
+        #expect(log.origin == .you)
+
+        // A better source wins over a bigger number.
+        try library.record(LogEntry(day: today, kind: .episode, count: 2, minutes: 400, durationSource: .estimated), for: show, paid: .unknown, by: .agent)
+        #expect(log.count == 3)
+        #expect(log.minutes == 120)
+    }
+
+    @Test("The same id replaces the log; another item's id is refused")
+    func recordReplaces() throws {
+        let show = insert(Item(kind: .tv, title: "Andor", runtimeMinutes: 50, status: .active))
+        let other = insert(Item(kind: .tv, title: "Severance", runtimeMinutes: 50, status: .active))
+        let id = UUID()
+        try library.record(LogEntry(id: id, day: daysAgo(2), kind: .episode, count: 3, minutes: 150, durationSource: .measured), for: show, paid: .free(.gift), by: .agent)
+        let log = try library.record(LogEntry(id: id, day: daysAgo(2), kind: .episode, count: 1), for: show, paid: .unknown, by: .agent)
+        #expect(log.id == id)
+        #expect(log.count == 1)
+        #expect(log.minutes == 50)
+        #expect(log.durationSource == .derived)
+        #expect(log.paid == .unknown)
+        #expect(log.origin == .agent)
+
+        #expect(throws: Library.LibraryError.self) {
+            try library.record(LogEntry(id: id, day: daysAgo(2), kind: .episode, count: 5), for: other, paid: .unknown, by: .agent)
+        }
+        #expect(log.item?.id == show.id)
+        #expect(other.logs?.isEmpty ?? true)
+    }
+
+    @Test("Without an id, a log is matched by item and day and gets a new id")
+    func recordWithoutID() throws {
+        let film = insert(Item(kind: .film, title: "Paddington 2", runtimeMinutes: 104))
+        let log = try library.record(LogEntry(day: daysAgo(3), kind: .finished), for: film, paid: .unknown, by: .import)
+        let again = try library.record(LogEntry(day: daysAgo(3), kind: .finished, rating: 5), for: film, paid: .unknown, by: .import)
+        #expect(again.id == log.id)
+        #expect(film.logs?.count == 1)
+        #expect(log.minutes == 104)
+        #expect(log.durationSource == .derived)
+        #expect(log.rating == 5)
+        #expect(film.status == .finished)
+    }
+
+    @Test("Paid is stored as given: bought, guessed and unknown stay apart")
+    func recordPaid() throws {
+        let netflix = Service(name: "Netflix", startedAt: .distantPast)
+        container.mainContext.insert(netflix)
+        let seen = insert(Item(kind: .film, title: "One", status: .active))
+        try library.setPaid(.service(netflix.id), for: seen)
+        try library.finish(seen)
+
+        let bought = insert(Item(kind: .game, title: "Hades II"))
+        let boughtLog = try library.record(LogEntry(day: daysAgo(1), kind: .session), for: bought, paid: .bought(), by: .agent)
+        #expect(boughtLog.paid == .bought(guessed: false))
+
+        // No guessing from the service used last.
+        let unknown = insert(Item(kind: .film, title: "Two"))
+        let unknownLog = try library.record(LogEntry(day: daysAgo(1), kind: .finished), for: unknown, paid: .unknown, by: .agent)
+        #expect(unknownLog.paid == .unknown)
+        #expect(unknown.serviceID == nil)
+
+        let guessed = insert(Item(kind: .film, title: "Three"))
+        let guessedLog = try library.record(LogEntry(day: daysAgo(1), kind: .finished), for: guessed, paid: .service(netflix.id, guessed: true), by: .agent)
+        #expect(guessedLog.serviceGuessed)
+
+        // Paid only fills a gap.
+        try library.record(LogEntry(day: daysAgo(1), kind: .finished), for: guessed, paid: .free(.gift), by: .agent)
+        #expect(guessedLog.paid == .service(netflix.id, guessed: true))
+
+        #expect(throws: Library.LibraryError.self) {
+            try library.record(LogEntry(day: daysAgo(1), kind: .finished), for: guessed, paid: .service(UUID()), by: .agent)
+        }
+    }
+
+    @Test("An item's paid can be set as a guess")
+    func setPaidGuessed() throws {
+        let disney = Service(name: "Disney+", startedAt: .distantPast)
+        container.mainContext.insert(disney)
+        let show = insert(Item(kind: .tv, title: "Andor"))
+        try library.setPaid(.service(disney.id, guessed: true), for: show)
+        #expect(show.paid == .service(disney.id, guessed: true))
+        #expect(!show.serviceChosen)
+        try library.setPaid(.bought(), for: show)
+        #expect(show.paid == .bought(guessed: false))
+        #expect(show.serviceID == nil)
+    }
+
+    @Test("A backdated finish only meets another backdated finish")
+    func recordBackdated() throws {
+        let book = insert(Item(kind: .book, title: "Piranesi", pageCount: 272, status: .active))
+        try library.record(LogEntry(day: daysAgo(4), kind: .progress, percent: 40), for: book, paid: .unknown, by: .import)
+        let entry = LogEntry(day: daysAgo(4), kind: .finished, rating: 4.5, backdated: true)
+        try library.record(entry, for: book, paid: .unknown, by: .import)
+        let finish = try library.record(entry, for: book, paid: .unknown, by: .import)
+        #expect(book.logs?.count == 2)
+        #expect(finish.backdated)
+        #expect(finish.minutes == 0)
+        #expect(finish.percent == 100)
+        #expect(book.status == .finished)
+    }
+
+    @Test("Old history doesn't bring a shelved item back")
+    func recordKeepsShelved() throws {
+        let game = insert(Item(kind: .game, title: "Outer Wilds", status: .active))
+        try library.toggleDay(game)
+        try library.shelve(game)
+        try library.record(LogEntry(day: daysAgo(10), kind: .session, minutes: 90, durationSource: .measured), for: game, paid: .unknown, by: .import)
+        #expect(game.status == .shelved)
+    }
+
+    @Test("Entries that break the format are refused")
+    func recordRefuses() throws {
+        let book = insert(Item(kind: .book, title: "Piranesi"))
+        let bad = [
+            LogEntry(day: daysAgo(1), kind: .progress, percent: 140),
+            LogEntry(day: daysAgo(1), kind: .progress, minutes: 30),
+            LogEntry(day: daysAgo(1), kind: .progress, rating: 4),
+            LogEntry(day: daysAgo(1), kind: .finished, rating: 4.3),
+            LogEntry(day: Calendar.current.date(byAdding: .day, value: 2, to: today)!, kind: .progress),
+        ]
+        for entry in bad {
+            #expect(throws: Library.LibraryError.self) { try library.record(entry, for: book, paid: .unknown, by: .agent) }
+        }
+        #expect(book.logs?.isEmpty ?? true)
+    }
+
+    @Test("A medium from a newer version is never logged or rewritten")
+    func unknownKind() throws {
+        let item = insert(Item(kind: .film, title: "Blue"))
+        item.kindRaw = "music"
+        #expect(throws: Library.LibraryError.self) { try library.toggleDay(item) }
+        #expect(throws: Library.LibraryError.self) {
+            try library.record(LogEntry(day: today, kind: .session), for: item, paid: .unknown, by: .agent)
+        }
+        #expect(throws: Library.LibraryError.self) {
+            try library.setLengths(runtime: 120, pageCount: nil, for: item)
+        }
+        #expect(item.kindRaw == "music")
+        #expect(item.logs?.isEmpty ?? true)
+
+        try library.rename(item, to: "Blue Album")
+        try library.setPaid(.free(.gift), for: item)
+        try library.setStatus(.shelved, for: item)
+        #expect(item.title == "Blue Album")
+        #expect(item.paid == .free(.gift, guessed: false))
+        #expect(item.status == .shelved)
+        try library.setStatus(.finished, for: item)
+        #expect(item.status == .finished)
+        #expect(item.logs?.isEmpty ?? true)
+        #expect(item.kindRaw == "music")
+    }
+
+    @Test("A past finish lands on its day and only finishes when nothing came later")
+    func pastFinishOnDay() throws {
+        let film = insert(Item(kind: .film, title: "Heat"))
+        let log = try library.recordPastFinish(film, on: daysAgo(30))
+        #expect(Calendar.current.isDate(log.date, inSameDayAs: daysAgo(30)))
+        #expect(film.status == .finished)
+
+        let show = insert(Item(kind: .tv, title: "Andor", status: .active))
+        try library.addEpisodes(1, to: show)
+        try library.recordPastFinish(show, on: daysAgo(30))
+        #expect(show.status == .active)
+    }
+
+    @Test("Typing the same title twice finds the first one")
+    func manualDedupe() throws {
+        let first = try library.addManually(kind: .tv, title: "The Bear", status: .planned)
+        let again = try library.addManually(kind: .tv, title: "  the bear! ", status: .active)
+        let film = try library.addManually(kind: .film, title: "The Bear", status: .planned)
+        #expect(again.id == first.id)
+        #expect(first.status == .active)
+        #expect(film.id != first.id)
+    }
+
+    @Test("Sending a log again keeps a rating added in the app and leaves the item alone")
+    func resendKeepsRatingAndStatus() throws {
+        let film = insert(Item(kind: .film, title: "Heat", runtimeMinutes: 170))
+        let id = UUID()
+        let entry = LogEntry(id: id, day: daysAgo(2), kind: .finished)
+        let log = try library.record(entry, for: film, paid: .unknown, by: .agent)
+        try library.rate(log, rating: 4, note: "Great")
+        try library.start(film)
+        try library.record(entry, for: film, paid: .unknown, by: .agent)
+        #expect(log.rating == 4)
+        #expect(log.note == "Great")
+        #expect(film.status == .active)
+    }
+
+    @Test("Timed reading isn't recalculated when an earlier day arrives later")
+    func measuredReadingKept() throws {
+        let book = insert(Item(kind: .book, title: "Piranesi", pageCount: 272, status: .active))
+        let finish = try library.record(LogEntry(day: daysAgo(1), kind: .finished, minutes: 140, durationSource: .measured), for: book, paid: .unknown, by: .agent)
+        try library.record(LogEntry(day: daysAgo(4), kind: .progress, percent: 38), for: book, paid: .unknown, by: .agent)
+        #expect(finish.minutes == 140)
+    }
+
+    @Test("Running the same reading days twice changes nothing")
+    func readingRerun() throws {
+        let book = insert(Item(kind: .book, title: "Dune", pageCount: 300, status: .active))
+        let entries = [
+            LogEntry(day: daysAgo(3), kind: .progress, percent: 20, minutes: 30, durationSource: .estimated),
+            LogEntry(day: daysAgo(2), kind: .progress, percent: 40, minutes: 30, durationSource: .estimated),
+        ]
+        for entry in entries { try library.record(entry, for: book, paid: .unknown, by: .import) }
+        let first = book.dayLogs.map(\.minutes)
+        for entry in entries { try library.record(entry, for: book, paid: .unknown, by: .import) }
+        #expect(book.dayLogs.map(\.minutes) == first)
+        #expect(first == [30, 30])
+    }
+
+    @Test("A part-watch recorded after the finish takes its time off the finish")
+    func filmPartWatchLater() throws {
+        let film = insert(Item(kind: .film, title: "Heat", runtimeMinutes: 104))
+        let finish = try library.record(LogEntry(day: daysAgo(1), kind: .finished), for: film, paid: .unknown, by: .agent)
+        try library.record(LogEntry(day: daysAgo(3), kind: .session, minutes: 40, durationSource: .measured), for: film, paid: .unknown, by: .agent)
+        #expect(finish.minutes == 64)
+        #expect(film.totalMinutes == 104)
+    }
+
+    @Test("Moving a log by id works out the day after its old place again")
+    func moveRecalculatesOldPlace() throws {
+        let book = insert(Item(kind: .book, title: "Dune", pageCount: 400, status: .active))
+        let id = UUID()
+        try library.record(LogEntry(id: id, day: daysAgo(5), kind: .progress, percent: 40), for: book, paid: .unknown, by: .agent)
+        let middle = try library.record(LogEntry(day: daysAgo(3), kind: .progress, percent: 60), for: book, paid: .unknown, by: .agent)
+        let before = middle.minutes
+        try library.record(LogEntry(id: id, day: daysAgo(1), kind: .progress, percent: 70), for: book, paid: .unknown, by: .agent)
+        // Nothing comes before the middle day now, so it covers 0 to 60%.
+        #expect(middle.minutes > before)
+    }
+
+    @Test("An agent never brings a shelved item back")
+    func recordNeverUnshelves() throws {
+        let game = insert(Item(kind: .game, title: "Outer Wilds", status: .active))
+        try library.shelve(game)
+        try library.record(LogEntry(day: daysAgo(1), kind: .session, minutes: 60, durationSource: .measured), for: game, paid: .unknown, by: .agent)
+        #expect(game.status == .shelved)
+    }
+
+    @Test("Changing an item's service leaves days that named their own")
+    func setPaidKeepsNamedDays() throws {
+        let disney = Service(name: "Disney+", startedAt: .distantPast)
+        let netflix = Service(name: "Netflix", startedAt: .distantPast)
+        container.mainContext.insert(disney)
+        container.mainContext.insert(netflix)
+        let show = insert(Item(kind: .tv, title: "Andor", runtimeMinutes: 45, status: .active))
+        try library.setPaid(.service(disney.id), for: show)
+        let borrowed = try library.record(LogEntry(day: daysAgo(1), kind: .episode), for: show, paid: .free(.borrowed), by: .agent)
+        let tapped = try #require(try library.addEpisodes(1, to: show))
+        try library.setPaid(.service(netflix.id), for: show)
+        #expect(borrowed.paid == .free(.borrowed, guessed: false))
+        #expect(tapped.serviceID == netflix.id)
+    }
+
+    @Test("Filling in an old day doesn't pin a service that has since ended")
+    func backfillDoesNotPin() throws {
+        let calendar = Calendar.current
+        let disney = Service(name: "Disney+", startedAt: .distantPast)
+        disney.cancelledAt = daysAgo(20)
+        let netflix = Service(name: "Netflix", startedAt: daysAgo(19))
+        container.mainContext.insert(disney)
+        container.mainContext.insert(netflix)
+        let old = insert(Item(kind: .tv, title: "Old", status: .active))
+        try library.setPaid(.service(disney.id), for: old)
+        try library.addEpisodes(1, to: old, on: daysAgo(30))
+        let recent = insert(Item(kind: .tv, title: "Recent", status: .active))
+        try library.setPaid(.service(netflix.id), for: recent)
+        try library.addEpisodes(1, to: recent, on: daysAgo(2))
+
+        let show = insert(Item(kind: .tv, title: "New", status: .active))
+        let past = try #require(try library.addEpisodes(1, to: show, on: daysAgo(25)))
+        #expect(past.serviceID == disney.id)
+        #expect(show.serviceID == nil)
+        let today = try #require(try library.addEpisodes(1, to: show))
+        #expect(today.serviceID == netflix.id)
+        #expect(calendar.isDate(today.date, inSameDayAs: clock.date))
+    }
+
+    @Test("Titles with no letters or digits aren't treated as the same thing")
+    func symbolTitles() throws {
+        let first = try library.addManually(kind: .film, title: "!!!", status: .planned)
+        let second = try library.addManually(kind: .film, title: "???", status: .planned)
+        #expect(first.id != second.id)
+    }
+
+    @Test("A backdated finish dropped between reading days starts the next one afresh")
+    func backdatedFinishRecalculates() throws {
+        let book = insert(Item(kind: .book, title: "Dune", pageCount: 400, status: .active))
+        try library.record(LogEntry(day: daysAgo(6), kind: .progress, percent: 20), for: book, paid: .unknown, by: .import)
+        let later = try library.record(LogEntry(day: daysAgo(2), kind: .progress, percent: 40), for: book, paid: .unknown, by: .import)
+        let before = later.minutes
+        try library.record(LogEntry(day: daysAgo(4), kind: .finished, backdated: true), for: book, paid: .unknown, by: .import)
+        #expect(later.minutes == before * 2)
+    }
+
+    @Test("A finish moved before later days leaves the item in progress")
+    func movedFinishStatus() throws {
+        let game = insert(Item(kind: .game, title: "Hades II"))
+        let id = UUID()
+        try library.record(LogEntry(day: daysAgo(4), kind: .session, minutes: 60, durationSource: .measured), for: game, paid: .unknown, by: .import)
+        try library.record(LogEntry(id: id, day: daysAgo(2), kind: .finished, backdated: true), for: game, paid: .unknown, by: .import)
+        #expect(game.status == .finished)
+        try library.record(LogEntry(id: id, day: daysAgo(6), kind: .finished, backdated: true), for: game, paid: .unknown, by: .import)
+        #expect(game.status == .active)
+    }
+
+    @Test("A page from an import moves a percentage day forward")
+    func mergePageAndPercent() throws {
+        let book = insert(Item(kind: .book, title: "Dune", pageCount: 400, status: .active))
+        let log = try library.setPercent(20, on: book)
+        try library.record(LogEntry(day: today, kind: .progress, page: 200), for: book, paid: .unknown, by: .agent)
+        #expect(log.page == 200)
+        #expect(log.percent == 50)
+    }
+
     // MARK: Services
 
     @Test("A new item takes the service last used for its medium")
     func lastUsedService() throws {
-        let netflix = Service(name: "Netflix")
+        let netflix = Service(name: "Netflix", startedAt: .distantPast)
         container.mainContext.insert(netflix)
         let first = insert(Item(kind: .film, title: "One", status: .active))
-        try library.setService(netflix.id, freeReason: nil, for: first)
+        try library.setPaid(.service(netflix.id), for: first)
         try library.finish(first)
 
         let second = insert(Item(kind: .film, title: "Two", status: .active))
@@ -495,7 +825,7 @@ struct LibraryTests {
     @Test("Free items keep their reason on each log")
     func freeReason() throws {
         let book = insert(Item(kind: .book, title: "Tomorrow", status: .active))
-        try library.setService(nil, freeReason: .library, for: book)
+        try library.setPaid(.free(.library), for: book)
         let log = try library.setPercent(10, on: book)
         #expect(log.freeReason == .library)
         #expect(log.usage?.freeReason == .library)
@@ -503,14 +833,14 @@ struct LibraryTests {
 
     @Test("A free item is never linked to the last-used subscription")
     func freeItemNotAutoLinked() throws {
-        let kindle = Service(name: "Kindle Unlimited")
+        let kindle = Service(name: "Kindle Unlimited", startedAt: .distantPast)
         container.mainContext.insert(kindle)
         let paid = insert(Item(kind: .book, title: "Paid", status: .active))
-        try library.setService(kindle.id, freeReason: nil, for: paid)
+        try library.setPaid(.service(kindle.id), for: paid)
         try library.setPercent(10, on: paid)
 
         let borrowed = insert(Item(kind: .book, title: "Borrowed", status: .active))
-        try library.setService(nil, freeReason: .library, for: borrowed)
+        try library.setPaid(.free(.library), for: borrowed)
         let log = try library.setPercent(10, on: borrowed)
         #expect(log.serviceID == nil)
         #expect(log.freeReason == .library)
@@ -519,57 +849,57 @@ struct LibraryTests {
 
     @Test("Changing the service moves the current watch with it")
     func serviceRelinks() throws {
-        let netflix = Service(name: "Netflix")
-        let disney = Service(name: "Disney+")
+        let netflix = Service(name: "Netflix", startedAt: .distantPast)
+        let disney = Service(name: "Disney+", startedAt: .distantPast)
         container.mainContext.insert(netflix)
         container.mainContext.insert(disney)
         let older = insert(Item(kind: .film, title: "Heat", status: .active))
-        try library.setService(netflix.id, freeReason: nil, for: older)
+        try library.setPaid(.service(netflix.id), for: older)
         try library.finish(older)
 
         let film = insert(Item(kind: .film, title: "Sinners", status: .active))
         let watched = try library.finish(film)
         #expect(watched.serviceID == netflix.id)
-        try library.setService(disney.id, freeReason: nil, for: film)
+        try library.setPaid(.service(disney.id), for: film)
         #expect(watched.serviceID == disney.id)
-        try library.setService(nil, freeReason: .library, for: film)
+        try library.setPaid(.free(.library), for: film)
         #expect(watched.serviceID == nil)
         #expect(watched.freeReason == .library)
 
         // A rewatch moves; the first watch keeps its link.
         clock.nextDay()
         let second = try library.logSession(on: older, minutes: 30)
-        try library.setService(disney.id, freeReason: nil, for: older)
+        try library.setPaid(.service(disney.id), for: older)
         #expect(second.serviceID == disney.id)
         #expect(older.dayLogs.first?.serviceID == netflix.id)
     }
 
     @Test("A deleted service is unlinked and a cancelled one is not reused")
     func staleService() throws {
-        let netflix = Service(name: "Netflix")
+        let netflix = Service(name: "Netflix", startedAt: .distantPast)
         container.mainContext.insert(netflix)
         let film = insert(Item(kind: .film, title: "Heat", status: .active))
-        try library.setService(netflix.id, freeReason: nil, for: film)
+        try library.setPaid(.service(netflix.id), for: film)
         try library.logSession(on: film, minutes: 30)
         try library.delete(netflix)
         #expect(film.serviceID == nil)
         #expect(film.logs?.allSatisfy { $0.serviceID == nil } == true)
 
-        let disney = Service(name: "Disney+")
+        let disney = Service(name: "Disney+", startedAt: .distantPast)
         disney.cancelledAt = .distantPast
         container.mainContext.insert(disney)
         let show = insert(Item(kind: .tv, title: "Andor", status: .active))
-        try library.setService(disney.id, freeReason: nil, for: show)
+        try library.setPaid(.service(disney.id), for: show)
         let log = try #require(try library.addEpisodes(1, to: show))
         #expect(log.serviceID == nil)
     }
 
     @Test("Something bought outright is not linked to a subscription")
     func purchasedNotLinked() throws {
-        let pass = Service(name: "Game Pass")
+        let pass = Service(name: "Game Pass", startedAt: .distantPast)
         container.mainContext.insert(pass)
         let first = insert(Item(kind: .game, title: "Halo", status: .active))
-        try library.setService(pass.id, freeReason: nil, for: first)
+        try library.setPaid(.service(pass.id), for: first)
         try library.logSession(on: first, minutes: 60)
 
         let bought = insert(Item(kind: .game, title: "Hades II", status: .active))

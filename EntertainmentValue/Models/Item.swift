@@ -28,6 +28,11 @@ final class Item {
     var freeReasonRaw: String?
     /// How a book or comic counts progress. Nil means the medium's default.
     var progressModeRaw: String?
+    /// True when you, an agent or an import named the service or free
+    /// reason. False means it was guessed, as older links mostly were.
+    var serviceChosen: Bool = false
+    /// Usually bought outright rather than watched or read on a service.
+    var bought: Bool = false
 
     @Relationship(deleteRule: .cascade, inverse: \Log.item)
     var logs: [Log]? = []
@@ -63,6 +68,10 @@ final class Item {
         self.lastActivityAt = now
     }
 
+    /// False when the stored medium is one this version doesn't know, such
+    /// as one written by a newer version. The raw value is kept as it is.
+    var hasKnownKind: Bool { MediaKind(rawValue: kindRaw) != nil }
+
     var kind: MediaKind {
         get { MediaKind(rawValue: kindRaw) ?? .film }
         set { kindRaw = newValue.rawValue }
@@ -76,6 +85,14 @@ final class Item {
     var freeReason: FreeReason? {
         get { freeReasonRaw.flatMap(FreeReason.init(rawValue:)) }
         set { freeReasonRaw = newValue?.rawValue }
+    }
+
+    /// How this item is usually paid for.
+    var paid: Payment {
+        if let serviceID { return .service(serviceID, guessed: !serviceChosen) }
+        if let freeReason { return .free(freeReason, guessed: !serviceChosen) }
+        if bought { return .bought(guessed: !serviceChosen) }
+        return .unknown
     }
 
     var artworkURL: URL? {
