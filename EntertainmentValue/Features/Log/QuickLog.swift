@@ -50,7 +50,6 @@ struct QuickLog: View {
     @State private var holding: Item?
     @State private var ratingTarget: RatingTarget?
     @State private var editing: Item?
-    @State private var clearTarget: Log?
     @State private var errorMessage: String?
     /// Opened once the hold sheet has gone, since one sheet can't open over
     /// another.
@@ -154,17 +153,6 @@ struct QuickLog: View {
         .sheet(item: $editing) { item in
             ItemEditor(item: item)
         }
-        .confirmationDialog(
-            clearTitle,
-            isPresented: clearBinding,
-            titleVisibility: .visible,
-            presenting: clearTarget
-        ) { log in
-            Button("Remove", role: .destructive) { remove(log) }
-            Button("Keep", role: .cancel) {}
-        } message: { log in
-            Text(RemoveMessage.text(for: log))
-        }
         .alert("Something went wrong", isPresented: errorBinding) {
             Button("OK", role: .cancel) {}
         } message: {
@@ -177,7 +165,7 @@ struct QuickLog: View {
             item: item,
             log: log,
             day: day,
-            width: arrangement == .row ? 72 : nil,
+            inRow: arrangement == .row,
             onTap: { tap(item) },
             onHold: { holding = item }
         )
@@ -208,7 +196,7 @@ struct QuickLog: View {
     // MARK: Actions
 
     private var isPresenting: Bool {
-        holding != nil || ratingTarget != nil || editing != nil || clearTarget != nil || errorMessage != nil
+        holding != nil || afterHold != nil || ratingTarget != nil || editing != nil || errorMessage != nil
     }
 
     /// One tap logs once: another episode, another 5% or 20 pages, "played"
@@ -243,10 +231,8 @@ struct QuickLog: View {
             case let .episodes(delta):
                 try library.addEpisodes(delta, to: item, on: day)
             case .toggle:
-                if let log = item.log(on: day), !Library.isPlainTap(log) {
-                    clearTarget = log
-                    return
-                }
+                // Only ever reached for a plain tap; the store leaves a
+                // richer day alone in any case.
                 try library.toggleDay(item, on: day)
             case .step:
                 if item.progressMode == .pages {
@@ -257,7 +243,7 @@ struct QuickLog: View {
                 }
             case let .setPosition(value):
                 if item.progressMode == .pages {
-                    rateIfFinished(try library.setPage(Int(value), on: item, day: day), before: before)
+                    rateIfFinished(try library.setPage(Int(min(value, Double(HoldSheet.pageCeiling))), on: item, day: day), before: before)
                 } else {
                     rateIfFinished(try library.setPercent(value, on: item, day: day), before: before)
                 }
@@ -313,17 +299,8 @@ struct QuickLog: View {
         afterHold = nil
     }
 
-    private func remove(_ log: Log) {
-        do { try library.delete(log) } catch { errorMessage = error.localizedDescription }
-    }
-
     private func undoFinish(_ target: RatingTarget) {
         do { try library.undoFinish(target.log, restoring: target.before) } catch { errorMessage = error.localizedDescription }
-    }
-
-    private var clearTitle: String {
-        guard let item = clearTarget?.item else { return "Remove this day?" }
-        return isToday ? "Remove \(item.title) from today?" : "Remove \(item.title) from this day?"
     }
 
     private func snapshotOrder() {
@@ -342,10 +319,6 @@ struct QuickLog: View {
 
     private var errorBinding: Binding<Bool> {
         Binding(get: { errorMessage != nil && holding == nil }, set: { if !$0 { errorMessage = nil } })
-    }
-
-    private var clearBinding: Binding<Bool> {
-        Binding(get: { clearTarget != nil }, set: { if !$0 { clearTarget = nil } })
     }
 }
 
@@ -380,10 +353,12 @@ struct QuickCover: View {
     let item: Item
     let log: Log?
     let day: Date
-    /// Fixed in the row, flexible in the grid.
-    var width: CGFloat?
+    /// A fixed width in the row; the grid sets its own.
+    let inRow: Bool
     let onTap: () -> Void
     let onHold: () -> Void
+
+    @ScaledMetric(relativeTo: .caption) private var rowWidth: CGFloat = 72
 
     var body: some View {
         VStack(alignment: .leading, spacing: 5) {
@@ -405,7 +380,7 @@ struct QuickCover: View {
                 .lineLimit(1)
                 .foregroundStyle(log == nil ? Theme.muted : Theme.ink)
         }
-        .frame(width: width)
+        .frame(width: inRow ? rowWidth : nil)
         .contentShape(Rectangle())
         .onTapGesture(perform: onTap)
         .onLongPressGesture(minimumDuration: 0.4, perform: onHold)
@@ -418,7 +393,7 @@ struct QuickCover: View {
         .accessibilityAddTraits(.isButton)
         .accessibilityAction(.default, onTap)
         .accessibilityAction(named: "More options", onHold)
-        .accessibilityIdentifier("quick.\(item.title)")
+        .accessibilityIdentifier("\(inRow ? "quick" : "fill").\(item.title)")
     }
 
     @ViewBuilder
@@ -445,6 +420,7 @@ struct QuickCover: View {
     private var badgeText: String? {
         guard let log, log.kind != .finished else { return nil }
         if item.kind.isEpisodic, log.count > 0 { return "\u{00D7}\(log.count)" }
+        if item.progressMode == .pages, let page = log.page { return "p. \(page)" }
         if let percent = log.percent { return LogDetail.percent(percent) }
         if let page = log.page { return "p. \(page)" }
         return nil
@@ -454,20 +430,32 @@ struct QuickCover: View {
         guard let log else { return "Not logged" }
         return "Logged: " + LogDetail.short(
             kind: item.kind, logKind: log.kind, count: log.count, percent: log.percent,
-            page: log.page, minutes: log.minutes, measured: log.durationSource == .measured
+            page: log.page, minutes: log.minutes, measured: log.durationSource == .measured,
+            prefersPages: item.progressMode == .pages
         )
     }
 
+    /// Matches what `QuickLog.tap` does, including when a tap opens the
+    /// hold sheet instead of logging.
     private var tapHint: String {
+        let opensSheet = "Opens more options"
+        let richer = log.map { !Library.isPlainTap($0) } ?? false
         switch item.kind {
-        case .tv, .podcast: "Logs one episode"
-        case .film: "Logs it as watched"
-        case .game: log == nil ? "Logs that you played" : "Removes this day"
+        case .tv, .podcast:
+            return log?.kind == .finished ? opensSheet : "Logs one episode"
+        case .film:
+            return log?.kind == .finished ? "Opens the rating" : "Logs it as watched"
+        case .game:
+            if richer { return opensSheet }
+            return log == nil ? "Logs that you played" : "Removes this day"
         case .book, .comic:
+            if log?.kind == .finished { return opensSheet }
             switch item.progressMode {
-            case .read: log == nil ? "Logs that you read" : "Removes this day"
-            case .percent: "Adds \(Int(ReadingMath.percentStep))%"
-            case .pages: "Adds \(ReadingMath.pageStep) pages"
+            case .read:
+                if richer { return opensSheet }
+                return log == nil ? "Logs that you read" : "Removes this day"
+            case .percent: return "Adds \(Int(ReadingMath.percentStep))%"
+            case .pages: return "Adds \(ReadingMath.pageStep) pages"
             }
         }
     }

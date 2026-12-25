@@ -111,7 +111,8 @@ nonisolated enum LogDetail {
         percent: Double?,
         page: Int?,
         minutes: Double,
-        measured: Bool
+        measured: Bool,
+        prefersPages: Bool = false
     ) -> String {
         if logKind == .finished {
             if kind == .film { return "watched" }
@@ -121,6 +122,7 @@ nonisolated enum LogDetail {
         case .tv, .podcast:
             return "\u{00D7}\(count)"
         case .book, .comic:
+            if prefersPages, let page { return "\u{2192} p. \(page)" }
             if let percent { return "\u{2192} \(Self.percent(percent))" }
             if let page { return "\u{2192} p. \(page)" }
             return "read"

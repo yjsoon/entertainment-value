@@ -9,6 +9,9 @@ struct HoldSheet: View {
     @Binding var errorMessage: String?
     let act: (QuickAction) -> Void
 
+    /// The highest page the sheet accepts, well past any real book.
+    static let pageCeiling = 100_000
+
     @Environment(\.dismiss) private var dismiss
     @Query private var dayLogs: [Log]
     @State private var draft = ""
@@ -94,8 +97,7 @@ struct HoldSheet: View {
         switch item.kind {
         case .tv, .podcast:
             episodeCounter
-            wideButton(item.kind == .tv ? "Finished the show" : "Stopped listening", filled: false) { act(.finish) }
-                .accessibilityIdentifier("hold.finish")
+            finishButton(item.kind == .tv ? "Finished the show" : "Stopped listening")
         case .book, .comic:
             if item.progressMode == .read {
                 wideButton(log == nil ? "Read" : "Read \u{2713}", filled: log != nil, action: toggle)
@@ -103,16 +105,13 @@ struct HoldSheet: View {
             } else {
                 positionEntry
             }
-            if log?.kind != .finished {
-                wideButton("Finished", filled: false) { act(.finish) }
-                    .accessibilityIdentifier("hold.finish")
-            }
+            finishButton("Finished")
         case .game:
             wideButton(log == nil ? "Played" : "Played \u{2713}", filled: log != nil, action: toggle)
                 .accessibilityIdentifier("hold.toggle")
             VStack(alignment: .leading, spacing: 8) {
                 SectionLabel(text: "How long?")
-                HStack(spacing: 8) {
+                FlowLayout(spacing: 8) {
                     ForEach([30.0, 60, 120, 180], id: \.self) { minutes in
                         let chosen = log?.durationSource == .measured && log?.minutes == minutes
                         chip(minutes.hoursLabel, filled: chosen) { act(.session(minutes)) }
@@ -120,10 +119,7 @@ struct HoldSheet: View {
                     }
                 }
             }
-            if log?.kind != .finished {
-                wideButton("Finished", filled: false) { act(.finish) }
-                    .accessibilityIdentifier("hold.finish")
-            }
+            finishButton("Finished")
         case .film:
             wideButton(log?.kind == .finished ? "Watched \u{2713}" : "Watched", filled: log?.kind == .finished) { act(.watched) }
                 .accessibilityIdentifier("hold.watched")
@@ -136,7 +132,15 @@ struct HoldSheet: View {
     private var episodeCounter: some View {
         let count = log?.count ?? 0
         return HStack(spacing: 16) {
-            roundButton("minus", enabled: count > 0) { act(.episodes(-1)) }
+            roundButton("minus", enabled: count > 0) {
+                // Going to zero removes the day; ask first when that loses a
+                // rating or note.
+                if count == 1, let log, log.kind != .finished, log.rating != nil || log.note != nil {
+                    confirmingRemove = true
+                } else {
+                    act(.episodes(-1))
+                }
+            }
                 .accessibilityLabel("One fewer episode")
                 .accessibilityIdentifier("hold.minus")
             VStack(spacing: 0) {
@@ -195,16 +199,19 @@ struct HoldSheet: View {
             }
             wideButton("Save", filled: true, action: savePosition)
                 .accessibilityIdentifier("hold.save")
+            if log == nil {
+                chip("Just read, no position", filled: false) { act(.toggle) }
+                    .accessibilityIdentifier("hold.toggle")
+            }
         }
     }
 
     private var footer: some View {
-        HStack(spacing: 8) {
+        FlowLayout(spacing: 8) {
             chip("Edit", filled: false) { act(.edit) }
             if item.status == .active {
                 chip("Shelve", filled: false) { act(.shelve) }
             }
-            Spacer(minLength: 0)
             if log != nil {
                 Button(isToday ? "Remove from today" : "Remove this day", role: .destructive) {
                     confirmingRemove = true
@@ -219,6 +226,15 @@ struct HoldSheet: View {
     }
 
     // MARK: Pieces
+
+    /// Finishes, or once finished reopens the rating, where the finish can
+    /// be undone.
+    private func finishButton(_ title: String) -> some View {
+        let finished = log?.kind == .finished
+        return wideButton(finished ? "\(title) \u{2713}" : title, filled: finished) { act(.watched) }
+            .accessibilityHint(finished ? "Opens the rating, where you can undo the finish" : "")
+            .accessibilityIdentifier("hold.finish")
+    }
 
     private func wideButton(_ title: String, filled: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
@@ -284,7 +300,8 @@ struct HoldSheet: View {
         guard let log else { return "Nothing logged \(dayName)" }
         let note = LogDetail.short(
             kind: item.kind, logKind: log.kind, count: log.count, percent: log.percent,
-            page: log.page, minutes: log.minutes, measured: log.durationSource == .measured
+            page: log.page, minutes: log.minutes, measured: log.durationSource == .measured,
+            prefersPages: item.progressMode == .pages
         )
         return isToday ? "Today: \(note)" : "\(dayName): \(note)"
     }
@@ -309,7 +326,7 @@ struct HoldSheet: View {
 
     private func nudge(by step: Double) {
         let current = Double(draft.replacingOccurrences(of: ",", with: ".")) ?? 0
-        let upper = item.progressMode == .pages ? Double(item.pageCount ?? Int.max) : 100
+        let upper = Double(item.progressMode == .pages ? item.pageCount ?? Self.pageCeiling : 100)
         draft = String(Int(min(max(0, current + step), upper)))
     }
 
@@ -318,7 +335,7 @@ struct HoldSheet: View {
             .replacingOccurrences(of: "%", with: "")
             .replacingOccurrences(of: ",", with: ".")
         if item.progressMode == .pages {
-            guard let page = Int(text), page >= 0 else {
+            guard let page = Int(text), (0...Self.pageCeiling).contains(page) else {
                 errorMessage = "Type a page number, like 120."
                 return
             }

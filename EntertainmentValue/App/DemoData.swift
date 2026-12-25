@@ -14,7 +14,7 @@ enum DemoData {
         let longAgo = calendar.date(byAdding: .month, value: -8, to: monthStart) ?? monthStart
 
         /// A time `daysAgo` days back. Nothing is logged today, so the tour
-        /// starts with an empty check-in.
+        /// starts with no covers logged.
         func day(_ daysAgo: Int, hour: Int = 21) -> Date {
             let start = calendar.startOfDay(for: now)
             let base = calendar.date(byAdding: .day, value: -daysAgo, to: start) ?? start

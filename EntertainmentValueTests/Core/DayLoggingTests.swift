@@ -52,11 +52,11 @@ struct DayLoggingTests {
     func shortNotes() {
         func note(
             _ kind: MediaKind, _ logKind: LogKind, count: Int = 1, percent: Double? = nil,
-            page: Int? = nil, minutes: Double = 60, measured: Bool = false
+            page: Int? = nil, minutes: Double = 60, measured: Bool = false, prefersPages: Bool = false
         ) -> String {
             LogDetail.short(
                 kind: kind, logKind: logKind, count: count, percent: percent,
-                page: page, minutes: minutes, measured: measured
+                page: page, minutes: minutes, measured: measured, prefersPages: prefersPages
             )
         }
         #expect(note(.tv, .episode, count: 2) == "\u{00D7}2")
@@ -64,6 +64,9 @@ struct DayLoggingTests {
         #expect(note(.tv, .finished, count: 0) == "finished")
         #expect(note(.book, .progress, percent: 43.4) == "\u{2192} 43%")
         #expect(note(.comic, .progress, page: 120) == "\u{2192} p. 120")
+        // A book counted in pages stores both; it reads as the page.
+        #expect(note(.book, .progress, percent: 40, page: 120, prefersPages: true) == "\u{2192} p. 120")
+        #expect(note(.book, .progress, percent: 40, page: 120) == "\u{2192} 40%")
         #expect(note(.book, .progress) == "read")
         #expect(note(.book, .finished, percent: 100) == "finished")
         #expect(note(.game, .session) == "played")

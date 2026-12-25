@@ -78,7 +78,7 @@ final class DemoTour: XCTestCase {
         let change = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'change.'")).firstMatch
         tap(change)
         pause(2)
-        tap(element("quick.Saga, Vol. 1"))
+        tap(element("fill.Saga, Vol. 1"))
         pause(2)
         tap(app.buttons["Done"].firstMatch)
         pause(1.5)

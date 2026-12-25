@@ -116,6 +116,8 @@ struct LogMonth: View {
     @Query private var logs: [Log]
     @State private var editing: Item?
     @State private var checkInDay: CheckInDay?
+    /// True while the cover row has a sheet or alert open.
+    @State private var rowPresenting = false
 
     init(
         month: MonthKey,
@@ -133,6 +135,12 @@ struct LogMonth: View {
     }
 
     private var calendar: Calendar { .current }
+
+    /// Anything open here holds the day still, including the fill-in sheet
+    /// and everything opened from inside it.
+    private var isPresenting: Bool {
+        rowPresenting || editing != nil || checkInDay != nil
+    }
 
     /// Every day in the month up to today, newest first.
     private var days: [Date] {
@@ -160,7 +168,7 @@ struct LogMonth: View {
             MonthCard(month: month, days: days.reversed(), logsByDay: byDay)
             if month == MonthKey(today) {
                 VStack(alignment: .leading, spacing: 2) {
-                    QuickLog(day: today, onAdd: onAdd, onPresentingChange: onPresentingChange)
+                    QuickLog(day: today, onAdd: onAdd) { rowPresenting = $0 }
                     Text("Tap a cover to log it. Hold for more.")
                         .font(.footnote)
                         .foregroundStyle(Theme.muted)
@@ -186,6 +194,7 @@ struct LogMonth: View {
         .sheet(item: $checkInDay) { target in
             BackfillSheet(day: target.date)
         }
+        .onChange(of: isPresenting) { _, value in onPresentingChange(value) }
     }
 }
 
@@ -392,17 +401,19 @@ struct LogThumb: View {
     let log: Log
     let item: Item
 
+    @ScaledMetric(relativeTo: .caption) private var width: CGFloat = 60
+
     var body: some View {
         VStack(spacing: 4) {
             ArtworkView(url: item.artworkURL, kind: item.kind, cornerRadius: 7)
-                .frame(width: 52, height: 78)
+                .frame(width: width - 8, height: (width - 8) * 1.5)
             Text(note)
                 .font(.caption.weight(.bold))
                 .foregroundStyle(log.rating == nil ? Theme.ink : item.kind.color)
                 .lineLimit(1)
                 .minimumScaleFactor(0.7)
         }
-        .frame(width: 60)
+        .frame(width: width)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(item.title), \(spokenNote)")
     }
@@ -410,7 +421,8 @@ struct LogThumb: View {
     private var short: String {
         LogDetail.short(
             kind: item.kind, logKind: log.kind, count: log.count, percent: log.percent,
-            page: log.page, minutes: log.minutes, measured: log.durationSource == .measured
+            page: log.page, minutes: log.minutes, measured: log.durationSource == .measured,
+            prefersPages: item.progressMode == .pages
         )
     }
 
