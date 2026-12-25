@@ -11,16 +11,15 @@ nonisolated struct RecapEntry: Hashable, Sendable {
 
 /// Everything about one thing in a month: how long, on how many days, and
 /// how many episodes.
-nonisolated struct ItemTally: Hashable, Sendable, Identifiable {
+nonisolated struct ItemTally: Hashable, Sendable {
     let itemID: UUID
     var minutes: Double
     var days: Int
     var episodes: Int
-    var id: UUID { itemID }
 }
 
 /// A month looked back on: which days had anything, the longest run of
-/// them, the busiest day, what took the most time and what got finished.
+/// them, what took the most time and what got finished.
 nonisolated struct MonthRecap: Hashable, Sendable {
     let month: MonthKey
     /// Days in the month so far (all of them, once it's over).
@@ -28,8 +27,6 @@ nonisolated struct MonthRecap: Hashable, Sendable {
     let daysLogged: Int
     /// The most days in a row with something logged.
     let longestRun: Int
-    /// The day with the most minutes, if any day had some.
-    let busiestDay: Date?
     /// Most minutes first; equal minutes go to the one with more days.
     let tallies: [ItemTally]
     /// Items finished this month, in the order they were finished.
@@ -44,7 +41,7 @@ nonisolated struct MonthRecap: Hashable, Sendable {
         calendar: Calendar = .current
     ) -> MonthRecap {
         let interval = month.interval(calendar: calendar)
-        let inMonth = entries.filter { interval.contains($0.date) }.sorted { $0.date < $1.date }
+        let inMonth = entries.filter { month.contains($0.date, calendar: calendar) }.sorted { $0.date < $1.date }
 
         let start = month.start(calendar: calendar)
         let monthLength = calendar.range(of: .day, in: .month, for: start)?.count ?? 30
@@ -72,10 +69,6 @@ nonisolated struct MonthRecap: Hashable, Sendable {
                 run = 0
             }
         }
-        let busiest = minutesByDay
-            .filter { $0.value > 0 }
-            .max { $0.value == $1.value ? $0.key > $1.key : $0.value < $1.value }
-            .flatMap { calendar.date(byAdding: .day, value: $0.key - 1, to: start) }
 
         var tallies: [UUID: ItemTally] = [:]
         var daysByItem: [UUID: Set<Int>] = [:]
@@ -100,7 +93,6 @@ nonisolated struct MonthRecap: Hashable, Sendable {
             daysSoFar: daysSoFar,
             daysLogged: minutesByDay.count,
             longestRun: longest,
-            busiestDay: busiest,
             tallies: ranked,
             finished: finished
         )

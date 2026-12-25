@@ -177,6 +177,7 @@ struct LogMonth: View {
                 MonthCard(month: month, days: days.reversed(), logsByDay: byDay)
             }
             .buttonStyle(.plain)
+            .accessibilityLabel("\(month.title()), \(byDay.count) of \(days.count) days logged")
             .accessibilityHint("Opens the month's recap")
             .accessibilityIdentifier("monthCard")
             if month == MonthKey(today) {
@@ -278,6 +279,7 @@ private struct RecapPrompt: View {
                 HStack(spacing: 12) {
                     Image(systemName: "sparkles")
                         .font(.title3.weight(.bold))
+                        .accessibilityHidden(true)
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Your \(month.title(includeYear: month.year != MonthKey(.now).year))")
                             .font(.body.weight(.bold))
@@ -288,6 +290,7 @@ private struct RecapPrompt: View {
                     Spacer(minLength: 0)
                     Image(systemName: "chevron.right")
                         .font(.subheadline.weight(.bold))
+                        .accessibilityHidden(true)
                 }
                 .foregroundStyle(Theme.onInk)
                 .padding(14)
@@ -315,18 +318,10 @@ private struct MonthCard: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(isCurrent ? "\(month.title(includeYear: false)) so far" : month.title())
                         .font(.subheadline.weight(.semibold))
-                    HStack(spacing: 4) {
-                        Text("\(logged) of \(days.count) days")
-                        Text("\u{00B7}")
-                        Text("Recap")
-                            .fontWeight(.semibold)
-                            .foregroundStyle(Theme.ink)
-                        Image(systemName: "chevron.right")
-                            .font(.caption2.weight(.bold))
-                            .foregroundStyle(Theme.ink)
-                    }
-                    .font(.footnote)
-                    .foregroundStyle(Theme.muted)
+                    Text("\(logged) of \(days.count) days \u{00B7} \(Text("Recap \u{203A}").fontWeight(.semibold).foregroundStyle(Theme.ink))")
+                        .font(.footnote)
+                        .foregroundStyle(Theme.muted)
+                        .accessibilityLabel("\(logged) of \(days.count) days")
                 }
                 Spacer()
                 FlowerView(shares: shares)
@@ -340,13 +335,7 @@ private struct MonthCard: View {
     }
 
     private var shares: [MediaKind: Double] {
-        var minutes: [MediaKind: Double] = [:]
-        for log in logsByDay.values.joined() {
-            guard let kind = log.item?.kind else { continue }
-            // A day with no minutes still earns a sliver of petal.
-            minutes[kind, default: 0] += max(log.minutes, 5)
-        }
-        return ValueMath.flowerShares(minutes)
+        MonthFlower.shares(logsByDay.values.joined())
     }
 }
 

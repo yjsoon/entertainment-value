@@ -16,7 +16,7 @@ struct RecapTests {
 
     static let november = MonthKey(year: 2026, month: 11)
 
-    @Test("Days, runs and the busiest day count only this month")
+    @Test("Days and runs count only this month")
     func days() {
         let show = UUID(), book = UUID()
         let entries = [
@@ -30,13 +30,13 @@ struct RecapTests {
             RecapEntry(itemID: book, date: Self.date(11, 7), minutes: 40, count: 1, finished: true),
             RecapEntry(itemID: show, date: Self.date(11, 30), minutes: 50, count: 1, finished: false),
             RecapEntry(itemID: book, date: Self.date(12, 1), minutes: 999, count: 1, finished: false),
+            // Midnight on the 1st belongs to December.
+            RecapEntry(itemID: book, date: Self.date(12, 1, hour: 0), minutes: 999, count: 1, finished: false),
         ]
         let recap = MonthRecap.make(month: Self.november, entries: entries, today: Self.date(12, 5), calendar: Self.calendar)
         #expect(recap.daysSoFar == 30)
         #expect(recap.daysLogged == 5)
         #expect(recap.longestRun == 3)
-        // The 4th has 130 minutes across two things.
-        #expect(recap.busiestDay == Self.calendar.startOfDay(for: Self.date(11, 4)))
         #expect(recap.tallies.map(\.itemID) == [show, book])
         #expect(recap.tallies.first?.minutes == 200)
         #expect(recap.tallies.first?.episodes == 4)
@@ -58,7 +58,12 @@ struct RecapTests {
         #expect(recap.daysSoFar == 12)
         // A day logged with no minutes still counts towards the run.
         #expect(recap.longestRun == 2)
-        #expect(recap.busiestDay == Self.calendar.startOfDay(for: Self.date(11, 2)))
+    }
+
+    @Test("A month not started yet has no days so far")
+    func future() {
+        let recap = MonthRecap.make(month: Self.november, entries: [], today: Self.date(10, 20), calendar: Self.calendar)
+        #expect(recap.daysSoFar == 0)
     }
 
     @Test("An empty month says so")
@@ -66,7 +71,6 @@ struct RecapTests {
         let recap = MonthRecap.make(month: Self.november, entries: [], today: Self.date(12, 1), calendar: Self.calendar)
         #expect(recap.isEmpty)
         #expect(recap.longestRun == 0)
-        #expect(recap.busiestDay == nil)
     }
 
     @Test("Last month's recap shows for the first week")

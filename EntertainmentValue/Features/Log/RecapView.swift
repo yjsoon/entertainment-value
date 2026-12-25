@@ -7,9 +7,9 @@ struct RecapView: View {
     let month: MonthKey
 
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var typeSize
     @Query private var logs: [Log]
     @Query(sort: \Service.name) private var services: [Service]
-    @Query private var purchases: [Purchase]
     @State private var editing: Item?
 
     init(month: MonthKey) {
@@ -20,6 +20,8 @@ struct RecapView: View {
     }
 
     private var isCurrent: Bool { month == MonthKey(.now) }
+    /// "November", or "November 2025" for another year.
+    private var name: String { month.title(includeYear: month.year != MonthKey(.now).year) }
 
     private var recap: MonthRecap {
         MonthRecap.make(
@@ -39,7 +41,8 @@ struct RecapView: View {
                 uniquingKeysWith: { first, _ in first }
             ),
             usage: logs.compactMap(\.usage),
-            purchases: purchases.map(\.record)
+            // The recap shows only subscriptions.
+            purchases: []
         )
     }
 
@@ -57,7 +60,7 @@ struct RecapView: View {
             VStack(alignment: .leading, spacing: 22) {
                 header
                 if recap.isEmpty {
-                    Text(isCurrent ? "Nothing logged yet this month." : "Nothing was logged in \(month.title(includeYear: false)).")
+                    Text(isCurrent ? "Nothing logged yet this month." : "Nothing was logged in \(name).")
                         .font(.body)
                         .foregroundStyle(Theme.muted)
                         .frame(maxWidth: .infinity)
@@ -83,26 +86,39 @@ struct RecapView: View {
 
     // MARK: Sections
 
+    /// Done sits beside the title, or above it at the largest text sizes
+    /// so the month's name keeps the full width.
     private var header: some View {
-        HStack(alignment: .firstTextBaseline) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(isCurrent ? "\(month.title(includeYear: false)) so far" : month.title(includeYear: false))
-                    .font(.largeTitle.weight(.heavy))
-                Text(isCurrent ? "Your month, up to today" : "Your month, looked back on")
-                    .font(.subheadline)
-                    .foregroundStyle(Theme.muted)
+        let title = VStack(alignment: .leading, spacing: 2) {
+            Text(isCurrent ? "\(name) so far" : name)
+                .font(.largeTitle.weight(.heavy))
+            Text(isCurrent ? "Your month, up to today" : "Your month, looked back on")
+                .font(.subheadline)
+                .foregroundStyle(Theme.muted)
+        }
+        let done = Button("Done") { dismiss() }
+            .font(.body.weight(.semibold))
+            .frame(minHeight: 44)
+            .accessibilityIdentifier("recap.done")
+        return Group {
+            if typeSize.isAccessibilitySize {
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack { Spacer(); done }
+                    title
+                }
+            } else {
+                HStack(alignment: .firstTextBaseline) {
+                    title
+                    Spacer()
+                    done
+                }
             }
-            Spacer()
-            Button("Done") { dismiss() }
-                .font(.body.weight(.semibold))
-                .frame(minHeight: 44)
-                .accessibilityIdentifier("recap.done")
         }
     }
 
     private func headline(_ recap: MonthRecap, summary: MonthSummary) -> some View {
         VStack(spacing: 10) {
-            FlowerView(shares: ValueMath.flowerShares(summary.minutesByKind))
+            FlowerView(shares: MonthFlower.shares(logs))
                 .frame(width: 150, height: 150)
             Text(summary.minutes.hoursLabel)
                 .font(.largeTitle.weight(.heavy))
@@ -115,16 +131,23 @@ struct RecapView: View {
     }
 
     private func stats(_ recap: MonthRecap) -> some View {
-        HStack(spacing: 8) {
+        // Side by side, or stacked once the text is too big for three across.
+        let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 8)) : AnyLayout(HStackLayout(spacing: 8))
+        return layout {
             StatTile(value: "\(recap.daysLogged)", label: "of \(recap.daysSoFar) days")
             StatTile(value: "\(recap.longestRun)", label: recap.longestRun == 1 ? "day in a row, at most" : "days in a row")
             StatTile(value: "\(recap.finished.count)", label: "finished")
         }
+        .fixedSize(horizontal: false, vertical: true)
     }
 
     @ViewBuilder
     private func timeByMedium(_ summary: MonthSummary) -> some View {
-        let rows = summary.minutesByKind.filter { $0.value > 0 }.sorted { $0.value > $1.value }
+        let order = MediaKind.allCases
+        let rows = summary.minutesByKind.filter { $0.value > 0 }.sorted { lhs, rhs in
+            if lhs.value != rhs.value { return lhs.value > rhs.value }
+            return (order.firstIndex(of: lhs.key) ?? 0) < (order.firstIndex(of: rhs.key) ?? 0)
+        }
         if let peak = rows.first?.value, peak > 0 {
             VStack(alignment: .leading, spacing: 10) {
                 SectionLabel(text: "Where the time went")
@@ -153,7 +176,7 @@ struct RecapView: View {
 
     @ViewBuilder
     private func mostTime(_ recap: MonthRecap, items: [UUID: Item]) -> some View {
-        let top = recap.tallies.prefix(3).compactMap { tally in items[tally.itemID].map { (tally, $0) } }
+        let top = recap.tallies.filter { $0.minutes > 0 }.prefix(3).compactMap { tally in items[tally.itemID].map { (tally, $0) } }
         if !top.isEmpty {
             VStack(alignment: .leading, spacing: 10) {
                 SectionLabel(text: "Most time with")
@@ -165,11 +188,12 @@ struct RecapView: View {
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(item.title)
                                     .font(.body.weight(.semibold))
-                                    .lineLimit(1)
+                                    .lineLimit(2)
+                                    .multilineTextAlignment(.leading)
                                 Text(tallyLine(tally, kind: item.kind))
                                     .font(.subheadline)
                                     .foregroundStyle(Theme.muted)
-                                    .lineLimit(1)
+                                    .multilineTextAlignment(.leading)
                             }
                             Spacer(minLength: 0)
                         }
@@ -189,7 +213,7 @@ struct RecapView: View {
         if !done.isEmpty {
             VStack(alignment: .leading, spacing: 10) {
                 SectionLabel(text: "Finished")
-                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12, alignment: .top), count: 4), spacing: 12) {
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12, alignment: .top), count: typeSize.isAccessibilitySize ? 2 : 4), spacing: 12) {
                     ForEach(done) { item in
                         Button { editing = item } label: {
                             VStack(spacing: 4) {
@@ -199,10 +223,10 @@ struct RecapView: View {
                                     .font(.caption.weight(.bold))
                                     .foregroundStyle(rating(of: item) == nil ? Theme.muted : item.kind.color)
                                     .lineLimit(1)
+                                    .minimumScaleFactor(0.6)
                             }
                         }
                         .buttonStyle(.plain)
-                        .accessibilityElement(children: .ignore)
                         .accessibilityLabel(item.title + (rating(of: item).map { ", \($0.formatted()) stars" } ?? ""))
                     }
                 }
@@ -214,7 +238,8 @@ struct RecapView: View {
     private func value(_ summary: MonthSummary) -> some View {
         let byID = Dictionary(services.map { ($0.id, $0.name) }, uniquingKeysWith: { first, _ in first })
         let ranked = ValueRanking.sorted(summary.services)
-        let best = ranked.first { $0.costPerHour != nil && !$0.isIdle }
+        // Only a paid, used service has a rate worth comparing.
+        let best = ranked.first { $0.charge > 0 && $0.minutes > 0 }
         let idle = ranked.filter(\.isIdle).compactMap { byID[$0.serviceID] }
         if summary.subscriptionSpend > 0 {
             VStack(alignment: .leading, spacing: 8) {
@@ -228,7 +253,7 @@ struct RecapView: View {
                         .font(.subheadline)
                         .foregroundStyle(Theme.onInkMuted)
                     if let best, let name = byID[best.serviceID], let rate = best.costPerHour {
-                        Text("Best value: \(name) at \(rate.money()) an hour.")
+                        Text("Best value: \(name) at \(best.isMostlyEstimated ? "about " : "")\(rate.money()) an hour.")
                             .font(.subheadline)
                     }
                     if !idle.isEmpty {
@@ -281,7 +306,9 @@ struct RecapView: View {
     }
 
     private func rating(of item: Item) -> Double? {
-        logs.last { $0.item?.id == item.id && $0.kind == .finished }?.rating
+        // The latest rating given at a finish this month, so a rewatch with
+        // the rating skipped doesn't hide the first one.
+        logs.last { $0.item?.id == item.id && $0.kind == .finished && $0.rating != nil }?.rating
     }
 }
 
@@ -299,7 +326,7 @@ private struct StatTile: View {
                 .foregroundStyle(Theme.muted)
                 .multilineTextAlignment(.center)
         }
-        .frame(maxWidth: .infinity, minHeight: 84)
+        .frame(maxWidth: .infinity, minHeight: 84, maxHeight: .infinity)
         .padding(.horizontal, 6)
         .background(Theme.raised, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
         .accessibilityElement(children: .combine)

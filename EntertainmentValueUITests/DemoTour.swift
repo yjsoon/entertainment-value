@@ -99,6 +99,9 @@ final class DemoTour: XCTestCase {
         pause(2.5)
         app.swipeUp()
         pause(2.5)
+        app.swipeDown()
+        app.swipeDown()
+        pause(1)
         tap(element("recap.done"))
         pause(1.5)
 
