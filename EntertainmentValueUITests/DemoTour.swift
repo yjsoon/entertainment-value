@@ -92,6 +92,16 @@ final class DemoTour: XCTestCase {
         app.swipeDown()
         pause(1)
 
+        // The month's recap, from the month card.
+        tap(element("monthCard"))
+        pause(3)
+        app.swipeUp()
+        pause(2.5)
+        app.swipeUp()
+        pause(2.5)
+        tap(element("recap.done"))
+        pause(1.5)
+
         // Value: what each service cost per hour this month.
         tap(tab("Value"))
         pause(4)

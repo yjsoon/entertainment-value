@@ -52,3 +52,7 @@ nonisolated struct MonthKey: Hashable, Comparable, Sendable, Codable, CustomStri
         return formatter.string(from: start(calendar: calendar))
     }
 }
+
+nonisolated extension MonthKey: Identifiable {
+    var id: MonthKey { self }
+}
