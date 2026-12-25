@@ -331,6 +331,15 @@ struct Library {
     /// back.
     func setStatus(_ status: ItemStatus, for item: Item) throws {
         guard status != item.status else { return }
+        // Finishing logs the day, which unknown media can't do. The status
+        // itself can still change.
+        if !item.hasKnownKind {
+            item.status = status
+            item.updatedAt = now()
+            if status == .active { item.lastActivityAt = now() }
+            try saveIfNeeded()
+            return
+        }
         switch status {
         case .finished:
             let logs = item.logs ?? []

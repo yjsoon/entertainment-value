@@ -22,7 +22,8 @@ struct StoreTests {
     func migratesFromV1() throws {
         let url = try temporaryURL()
         do {
-            let schema = Schema(versionedSchema: SchemaV1.self)
+            // The shipped app wrote an unversioned schema, not SchemaV1.
+            let schema = Schema([SchemaV1.Item.self, SchemaV1.Log.self, SchemaV1.Service.self, SchemaV1.Purchase.self])
             let container = try ModelContainer(for: schema, configurations: ModelConfiguration(schema: schema, url: url))
             let item = SchemaV1.Item()
             item.title = "Andor"

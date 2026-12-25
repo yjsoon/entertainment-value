@@ -44,8 +44,8 @@ struct ItemEditor: View {
             VStack(alignment: .leading, spacing: 12) {
                 topBar
                 header
-                if item.kind.isPaged { progressCard }
-                if item.kind == .film || item.kind.isEpisodic { lengthCard }
+                if item.hasKnownKind, item.kind.isPaged { progressCard }
+                if item.hasKnownKind, item.kind == .film || item.kind.isEpisodic { lengthCard }
                 sourceCard
                 statusCard
                 historyCard
@@ -442,15 +442,19 @@ struct ItemEditor: View {
     private func save(removingPurchases: Bool) {
         do {
             try library.rename(item, to: title)
-            if item.kind.isPaged {
-                // Lengths first, while days are still read in the old units.
-                let pages = Int(pageCountText.trimmingCharacters(in: .whitespaces)).flatMap { $0 > 0 ? $0 : nil }
-                try library.setLengths(runtime: item.runtimeMinutes, pageCount: pages, for: item)
-                if mode != item.progressMode { try library.setProgressMode(mode, for: item) }
-            }
-            if item.kind == .film || item.kind.isEpisodic {
-                let runtime = Int(lengthText.trimmingCharacters(in: .whitespaces)).flatMap { $0 > 0 ? $0 : nil }
-                try library.setLengths(runtime: runtime, pageCount: item.pageCount, for: item)
+            // Unknown media read as film through `kind`; skip length rewrites
+            // so rename, source and status can still be saved.
+            if item.hasKnownKind {
+                if item.kind.isPaged {
+                    // Lengths first, while days are still read in the old units.
+                    let pages = Int(pageCountText.trimmingCharacters(in: .whitespaces)).flatMap { $0 > 0 ? $0 : nil }
+                    try library.setLengths(runtime: item.runtimeMinutes, pageCount: pages, for: item)
+                    if mode != item.progressMode { try library.setProgressMode(mode, for: item) }
+                }
+                if item.kind == .film || item.kind.isEpisodic {
+                    let runtime = Int(lengthText.trimmingCharacters(in: .whitespaces)).flatMap { $0 > 0 ? $0 : nil }
+                    try library.setLengths(runtime: runtime, pageCount: item.pageCount, for: item)
+                }
             }
             if source != loadedSource {
                 switch source {

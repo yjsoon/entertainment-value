@@ -620,8 +620,22 @@ struct LibraryTests {
         #expect(throws: Library.LibraryError.self) {
             try library.record(LogEntry(day: today, kind: .session), for: item, paid: .unknown, by: .agent)
         }
+        #expect(throws: Library.LibraryError.self) {
+            try library.setLengths(runtime: 120, pageCount: nil, for: item)
+        }
         #expect(item.kindRaw == "music")
         #expect(item.logs?.isEmpty ?? true)
+
+        try library.rename(item, to: "Blue Album")
+        try library.setPaid(.free(.gift), for: item)
+        try library.setStatus(.shelved, for: item)
+        #expect(item.title == "Blue Album")
+        #expect(item.paid == .free(.gift, guessed: false))
+        #expect(item.status == .shelved)
+        try library.setStatus(.finished, for: item)
+        #expect(item.status == .finished)
+        #expect(item.logs?.isEmpty ?? true)
+        #expect(item.kindRaw == "music")
     }
 
     @Test("A past finish lands on its day and only finishes when nothing came later")
