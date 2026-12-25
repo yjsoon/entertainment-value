@@ -461,21 +461,23 @@ struct Library {
         if let movedFrom { recalculateNext(of: item, after: movedFrom, skipping: log.id) }
         // An agent or import never brings a shelved item back.
         let wasShelved = item.status == .shelved
+        recalculateNext(of: item, after: log.date)
         if log.backdated {
-            // A later log means it's been picked up again since.
-            if !wasShelved, !(item.logs ?? []).contains(where: { !$0.backdated && $0.date > log.date }) {
-                item.status = .finished
+            // A later log means it's been picked up again since. A finish moved
+            // to before later days leaves the item in progress.
+            let pickedUpSince = (item.logs ?? []).contains { !$0.backdated && $0.date > log.date }
+            if !wasShelved {
+                if !pickedUpSince {
+                    item.status = .finished
+                } else if movedFrom != nil, item.status == .finished {
+                    item.status = .active
+                }
             }
             item.updatedAt = now()
             item.lastActivityAt = max(item.lastActivityAt, log.date)
             try saveIfNeeded()
         } else {
-            recalculateNext(of: item, after: log.date)
-            try touch(item, logged: log.date)
-            if wasShelved {
-                item.status = .shelved
-                try saveIfNeeded()
-            }
+            try touch(item, logged: log.date, keepingShelf: wasShelved)
         }
         return log
     }
@@ -578,8 +580,20 @@ struct Library {
     private func merge(_ entry: LogEntry, paid: Payment, into log: Log, of item: Item) {
         if entry.kind == .finished { log.kind = .finished }
         log.count = max(log.count, entry.count ?? Self.defaultCount(for: entry.kind, of: item))
-        log.page = [log.page, entry.page].compactMap { $0 }.max()
-        log.percent = [log.percent, entry.percent].compactMap { $0 }.max()
+        if let pageCount = item.pageCount, pageCount > 0 {
+            // Compare positions in the same units, and keep page and percent in step.
+            let toPercent = { (page: Int?, percent: Double?) -> Double? in
+                percent ?? page.map { Double($0) / Double(pageCount) * 100 }
+            }
+            let current = toPercent(log.page, log.percent)
+            if let incoming = toPercent(entry.page, entry.percent), incoming > (current ?? -1) {
+                log.percent = incoming
+                log.page = entry.page ?? Int((incoming / 100 * Double(pageCount)).rounded())
+            }
+        } else {
+            log.page = [log.page, entry.page].compactMap { $0 }.max()
+            log.percent = [log.percent, entry.percent].compactMap { $0 }.max()
+        }
         if let episode = entry.episode {
             let season = entry.season ?? 1
             if log.episode == nil || (season, episode) > (log.season ?? 1, log.episode ?? 0) {
@@ -907,6 +921,7 @@ struct Library {
     /// was left. That day's minutes are worked out again, unless they were
     /// timed.
     private func recalculateNext(of item: Item, after date: Date, skipping skipped: UUID? = nil) {
+        guard item.hasKnownKind else { return }
         let end = calendar.startOfDay(for: date).addingTimeInterval(1)
         let later = (item.logs ?? [])
             .filter { $0.id != skipped && $0.date > end && !calendar.isDate($0.date, inSameDayAs: date) }
@@ -1014,12 +1029,12 @@ struct Library {
     }
 
     /// Saves after a log changed, moving the item's status to match.
-    private func touch(_ item: Item, logged day: Date) throws {
+    private func touch(_ item: Item, logged day: Date, keepingShelf: Bool = false) throws {
         item.updatedAt = now()
         if calendar.isDate(day, inSameDayAs: now()) || day > item.lastActivityAt {
             item.lastActivityAt = max(item.lastActivityAt, timestamp(for: day))
         }
-        if item.status == .shelved || item.status == .planned { item.status = .active }
+        if item.status == .planned || item.status == .shelved && !keepingShelf { item.status = .active }
         try refreshStatus(of: item)
     }
 
@@ -1121,6 +1136,7 @@ struct Library {
         if !(item.logs ?? []).contains(where: { !$0.backdated && $0.date > finishedOn }) {
             item.status = .finished
         }
+        recalculateNext(of: item, after: finishedOn)
         item.updatedAt = now()
         item.lastActivityAt = max(item.lastActivityAt, finishedOn)
         try saveIfNeeded()

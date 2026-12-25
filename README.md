@@ -13,7 +13,7 @@ It is built with SwiftUI and SwiftData for iOS 26, with no third-party dependenc
 - Tapping any item opens its **edit screen**: the title, how a book counts progress (just "read", a percentage or pages), where it's from (a subscription, bought, the library, borrowed, a gift or free), its status and its history, where any day can be removed.
 - **+** searches films, TV, books, games and podcasts at once. Anything missing can be added by hand.
 
-There is one log per item per day. Each records how its time was worked out: measured (you picked a length), derived (from runtime or page count) or estimated (a typical length for the medium, or a reading speed of 40 pages an hour). Logs are linked to a service automatically, using the item's own service first and then the service you last used for that kind of thing.
+There is one log per item per day, plus at most one finish recorded for something done before you started logging. Each records how its time was worked out: measured (you picked a length), derived (from runtime or page count) or estimated (a typical length for the medium, or a reading speed of 40 pages an hour). Logs are linked to a service automatically, using the item's own service first and then the service you last used for that kind of thing.
 
 ## Requirements
 
@@ -34,7 +34,7 @@ Everything is stored on the device. CloudKit is switched off for now; the model 
 
 The stored models are versioned (`Store/Schema.swift`), and each new version comes with a migration step, so an update never starts you from scratch. If the library can't be opened, the app says so and offers to try again or to start a new library; starting again moves the old files into a dated "Set aside" folder rather than deleting them.
 
-Every change goes through `Store/Library.swift`. Taps in the app, agents and imports use the same rules: one log per item per day, each log records who wrote it and whether its service was named or guessed, and agent and import writes (`record`) never guess a service.
+Every change goes through `Store/Library.swift`. Taps in the app, agents and imports use the same rules: one log per item per day (a backdated finish is kept beside it), each log records who wrote it and whether its service was named or guessed, and agent and import writes (`record`) never guess a service.
 
 ## License
 

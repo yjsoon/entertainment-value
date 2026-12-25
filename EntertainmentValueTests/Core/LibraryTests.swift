@@ -772,6 +772,36 @@ struct LibraryTests {
         #expect(first.id != second.id)
     }
 
+    @Test("A backdated finish dropped between reading days starts the next one afresh")
+    func backdatedFinishRecalculates() throws {
+        let book = insert(Item(kind: .book, title: "Dune", pageCount: 400, status: .active))
+        try library.record(LogEntry(day: daysAgo(6), kind: .progress, percent: 20), for: book, paid: .unknown, by: .import)
+        let later = try library.record(LogEntry(day: daysAgo(2), kind: .progress, percent: 40), for: book, paid: .unknown, by: .import)
+        let before = later.minutes
+        try library.record(LogEntry(day: daysAgo(4), kind: .finished, backdated: true), for: book, paid: .unknown, by: .import)
+        #expect(later.minutes == before * 2)
+    }
+
+    @Test("A finish moved before later days leaves the item in progress")
+    func movedFinishStatus() throws {
+        let game = insert(Item(kind: .game, title: "Hades II"))
+        let id = UUID()
+        try library.record(LogEntry(day: daysAgo(4), kind: .session, minutes: 60, durationSource: .measured), for: game, paid: .unknown, by: .import)
+        try library.record(LogEntry(id: id, day: daysAgo(2), kind: .finished, backdated: true), for: game, paid: .unknown, by: .import)
+        #expect(game.status == .finished)
+        try library.record(LogEntry(id: id, day: daysAgo(6), kind: .finished, backdated: true), for: game, paid: .unknown, by: .import)
+        #expect(game.status == .active)
+    }
+
+    @Test("A page from an import moves a percentage day forward")
+    func mergePageAndPercent() throws {
+        let book = insert(Item(kind: .book, title: "Dune", pageCount: 400, status: .active))
+        let log = try library.setPercent(20, on: book)
+        try library.record(LogEntry(day: today, kind: .progress, page: 200), for: book, paid: .unknown, by: .agent)
+        #expect(log.page == 200)
+        #expect(log.percent == 50)
+    }
+
     // MARK: Services
 
     @Test("A new item takes the service last used for its medium")

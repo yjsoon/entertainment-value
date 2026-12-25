@@ -440,6 +440,9 @@ struct ItemEditor: View {
     }
 
     private func save(removingPurchases: Bool) {
+        // One save for the whole edit, so a failure leaves nothing half done.
+        var library = library
+        library.autosave = false
         do {
             try library.rename(item, to: title)
             // Unknown media read as film through `kind`; skip length rewrites
@@ -471,8 +474,10 @@ struct ItemEditor: View {
                 try library.deletePurchases(of: item)
             }
             try library.setStatus(status, for: item)
+            try library.save()
             dismiss()
         } catch {
+            context.rollback()
             errorMessage = error.localizedDescription
         }
     }

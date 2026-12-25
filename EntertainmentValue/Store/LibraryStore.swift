@@ -55,8 +55,18 @@ final class LibraryStore {
             .replacingOccurrences(of: ":", with: "-")
         let folder = url.deletingLastPathComponent().appending(path: "Set aside \(stamp)", directoryHint: .isDirectory)
         try manager.createDirectory(at: folder, withIntermediateDirectories: true)
-        for file in Self.storeFiles(for: url) where manager.fileExists(atPath: file.path) {
-            try manager.moveItem(at: file, to: folder.appending(path: file.lastPathComponent))
+        var moved: [(from: URL, to: URL)] = []
+        do {
+            for file in Self.storeFiles(for: url) where manager.fileExists(atPath: file.path) {
+                let destination = folder.appending(path: file.lastPathComponent)
+                try manager.moveItem(at: file, to: destination)
+                moved.append((file, destination))
+            }
+        } catch {
+            // Put back what moved, so the library's files stay together.
+            for file in moved.reversed() { try? manager.moveItem(at: file.to, to: file.from) }
+            try? manager.removeItem(at: folder)
+            throw error
         }
         setAsideFolder = folder
         open()
