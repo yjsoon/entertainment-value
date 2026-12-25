@@ -325,16 +325,25 @@ struct HoldSheet: View {
     }
 
     private func nudge(by step: Double) {
-        let typed = Double(draft.replacingOccurrences(of: ",", with: ".")) ?? 0
+        let typed = Double(normalisedDraft) ?? 0
         let current = typed.isFinite ? typed : 0
-        let upper = Double(item.progressMode == .pages ? item.pageCount ?? Self.pageCeiling : 100)
-        draft = String(Int(min(max(0, current + step), upper)))
+        let pages = item.progressMode == .pages
+        let upper = Double(pages ? item.pageCount ?? Self.pageCeiling : 100)
+        let next = min(max(0, current + step), upper)
+        // Pages are whole; a percentage keeps its fraction ("48.5").
+        draft = pages ? String(Int(next)) : next.formatted(.number.precision(.fractionLength(0...1)).grouping(.never))
+    }
+
+    /// The draft as a plain number: no spaces or "%", and a full stop for
+    /// the decimal point.
+    private var normalisedDraft: String {
+        draft.trimmingCharacters(in: .whitespaces)
+            .replacingOccurrences(of: "%", with: "")
+            .replacingOccurrences(of: ",", with: ".")
     }
 
     private func savePosition() {
-        let text = draft.trimmingCharacters(in: .whitespaces)
-            .replacingOccurrences(of: "%", with: "")
-            .replacingOccurrences(of: ",", with: ".")
+        let text = normalisedDraft
         if item.progressMode == .pages {
             guard let page = Int(text), (0...Self.pageCeiling).contains(page) else {
                 errorMessage = "Type a page number, like 120."

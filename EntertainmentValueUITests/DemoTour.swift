@@ -76,6 +76,13 @@ final class DemoTour: XCTestCase {
         app.swipeUp()
         pause(2.5)
         let change = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'change.'")).firstMatch
+        if !change.waitForExistence(timeout: 2) {
+            // On the 1st, the earlier days are in last month.
+            tap(app.buttons["Month"].firstMatch)
+            pause(1)
+            tap(app.buttons[previousMonthTitle].firstMatch)
+            pause(1.5)
+        }
         tap(change)
         pause(2)
         tap(element("fill.Saga, Vol. 1"))
@@ -115,6 +122,18 @@ final class DemoTour: XCTestCase {
 
         tap(tab("Log"))
         pause(3)
+    }
+
+    /// "November", or "December 2026" across a new year, as the month menu
+    /// writes it.
+    private var previousMonthTitle: String {
+        let calendar = Calendar.current
+        let now = Date()
+        let last = calendar.date(byAdding: .month, value: -1, to: now) ?? now
+        let sameYear = calendar.component(.year, from: last) == calendar.component(.year, from: now)
+        let formatter = DateFormatter()
+        formatter.setLocalizedDateFormatFromTemplate(sameYear ? "MMMM" : "MMMMyyyy")
+        return formatter.string(from: last)
     }
 
     private func element(_ identifier: String) -> XCUIElement {

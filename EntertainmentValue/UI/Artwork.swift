@@ -7,6 +7,9 @@ struct ArtworkView: View {
     let url: URL?
     let kind: MediaKind
     var cornerRadius: CGFloat = 10
+    /// Shown over the placeholder when there is no cover, or it didn't load,
+    /// so two of a kind can be told apart.
+    var fallbackTitle: String?
 
     @Environment(AppServices.self) private var services
     @Environment(\.displayScale) private var displayScale
@@ -20,6 +23,16 @@ struct ArtworkView: View {
                     .font(.system(size: max(12, proxy.size.width * 0.32), weight: .semibold, design: .rounded))
                     .foregroundStyle(.white.opacity(0.7))
                     .opacity(image == nil ? 1 : 0)
+                if let fallbackTitle, image == nil {
+                    Text(fallbackTitle)
+                        .font(.caption2.weight(.bold))
+                        .foregroundStyle(kind.onColor)
+                        .lineLimit(2)
+                        .multilineTextAlignment(.center)
+                        .minimumScaleFactor(0.7)
+                        .padding(4)
+                        .frame(maxHeight: .infinity, alignment: .bottom)
+                }
                 if let image {
                     Image(uiImage: image)
                         .resizable()

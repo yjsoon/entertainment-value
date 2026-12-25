@@ -9,12 +9,13 @@ enum AppTab: Hashable {
 struct RootView: View {
     @State private var tab = AppTab.log
     @State private var showingAdd = false
+    @State private var addedCount = 0
 
     var body: some View {
         TabView(selection: $tab) {
             Tab("Log", systemImage: "calendar", value: AppTab.log) {
                 NavigationStack {
-                    LogView { showingAdd = true }
+                    LogView(onAdd: { showingAdd = true }, addedCount: addedCount)
                 }
             }
             Tab("Value", systemImage: "chart.line.uptrend.xyaxis", value: AppTab.value) {
@@ -29,7 +30,10 @@ struct RootView: View {
             }
         }
         .sheet(isPresented: $showingAdd) {
-            AddView { tab = .log }
+            AddView {
+                addedCount += 1
+                tab = .log
+            }
         }
     }
 }

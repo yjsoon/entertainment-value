@@ -6,6 +6,9 @@ import SwiftUI
 /// for logging today, and what you got to each day.
 struct LogView: View {
     var onAdd: () -> Void = {}
+    /// Goes up each time something is added, which brings back this
+    /// month's covers.
+    var addedCount = 0
 
     @Environment(\.scenePhase) private var scenePhase
     @State private var month = MonthKey(.now)
@@ -29,6 +32,7 @@ struct LogView: View {
         }
         .paperBackground()
         .toolbar(.hidden, for: .navigationBar)
+        .onChange(of: addedCount) { _, _ in month = MonthKey(day) }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active { refreshDay() }
         }
@@ -411,20 +415,8 @@ struct LogThumb: View {
 
     var body: some View {
         VStack(spacing: 4) {
-            ArtworkView(url: item.artworkURL, kind: item.kind, cornerRadius: 7)
+            ArtworkView(url: item.artworkURL, kind: item.kind, cornerRadius: 7, fallbackTitle: item.title)
                 .frame(width: width - 8, height: (width - 8) * 1.5)
-                .overlay(alignment: .bottom) {
-                    // Without a cover, the title tells two of a kind apart.
-                    if item.artworkURL == nil {
-                        Text(item.title)
-                            .font(.caption2.weight(.bold))
-                            .foregroundStyle(item.kind.onColor)
-                            .lineLimit(2)
-                            .multilineTextAlignment(.center)
-                            .minimumScaleFactor(0.7)
-                            .padding(4)
-                    }
-                }
             Text(note)
                 .font(.caption.weight(.bold))
                 .foregroundStyle(log.rating == nil ? Theme.ink : item.kind.color)
