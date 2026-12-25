@@ -206,7 +206,7 @@ struct QuickLog: View {
 
     private var isPresenting: Bool {
         holding != nil || afterHold != nil || ratingTarget != nil || editing != nil || errorMessage != nil
-            || askingSource != nil
+            || askingSource != nil || pendingSource != nil
     }
 
     /// One tap logs once: another episode, another 5% or 20 pages, "played"
@@ -236,6 +236,7 @@ struct QuickLog: View {
     private func perform(_ action: QuickAction, on item: Item) {
         // How the day stood before this tap, so a finish can be undone to it.
         let before = library.dayState(of: item, on: day)
+        let hadNoDays = item.dayLogs.isEmpty
         do {
             switch action {
             case let .episodes(delta):
@@ -280,9 +281,10 @@ struct QuickLog: View {
                 return
             }
             tapCount += 1
-            switch action {
-            case .remove, .shelve: break
-            default: askSourceIfFirst(item)
+            // Only the action that made the item's first day asks; later
+            // taps that day, and "Not sure", leave it be.
+            if hadNoDays, item.dayLogs.count == 1 {
+                askSourceIfFirst(item)
             }
         } catch {
             errorMessage = error.localizedDescription
@@ -316,7 +318,7 @@ struct QuickLog: View {
     /// After the first day logged on something, asks where it's from unless
     /// someone has already said.
     private func askSourceIfFirst(_ item: Item) {
-        guard item.hasKnownKind, item.dayLogs.count == 1 else { return }
+        guard item.hasKnownKind else { return }
         guard item.paid == .unknown || item.paid.guessed else { return }
         if holding != nil || ratingTarget != nil || afterHold != nil {
             pendingSource = item
@@ -333,6 +335,8 @@ struct QuickLog: View {
     }
 
     private func undoFinish(_ target: RatingTarget) {
+        // Undoing the finish that made the first day takes the question back too.
+        pendingSource = nil
         do { try library.undoFinish(target.log, restoring: target.before) } catch { errorMessage = error.localizedDescription }
     }
 

@@ -192,7 +192,10 @@ struct ValueView: View {
         let lines: [(Purchase, Item)] = relevant.compactMap { purchase in
             items.first { $0.id == purchase.itemID }.map { (purchase, $0) }
         }
-        if !lines.isEmpty {
+        // Marked bought with no price yet, so its hours still show somewhere.
+        let priced = Set(purchases.map(\.itemID))
+        let unpriced = items.filter { $0.bought && !priced.contains($0.id) && usedItemIDs.contains($0.id) }
+        if !lines.isEmpty || !unpriced.isEmpty {
             VStack(alignment: .leading, spacing: 6) {
                 ForEach(lines, id: \.0.id) { purchase, item in
                     HStack(alignment: .firstTextBaseline) {
@@ -205,6 +208,10 @@ struct ValueView: View {
                                 .monospacedDigit()
                         }
                     }
+                }
+                ForEach(unpriced) { item in
+                    Text("Bought: \(item.title), no price yet \u{00B7} \(item.totalMinutes.hoursLabel(guessed: item.hoursMostlyGuessed)) so far")
+                        .foregroundStyle(Theme.muted)
                 }
             }
             .font(.subheadline)

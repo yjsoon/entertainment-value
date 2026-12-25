@@ -72,9 +72,14 @@ struct SourcePrompt: View {
         return nil
     }
 
-    /// Running subscriptions, the guess first.
+    /// Subscriptions running now, or in the month being sorted out, the
+    /// guess first.
     private var subscriptions: [Service] {
-        let running = services.filter { ($0.kind == .subscription && $0.isActive) || $0.id == guessedID }
+        let running = services.filter { service in
+            guard service.kind == .subscription else { return service.id == guessedID }
+            guard let month else { return service.isActive || service.id == guessedID }
+            return service.startedAt < month.end() && (service.cancelledAt.map { $0 > month.start() } ?? true)
+        }
         return running.filter { $0.id == guessedID } + running.filter { $0.id != guessedID }
     }
 

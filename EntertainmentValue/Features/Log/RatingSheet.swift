@@ -74,7 +74,7 @@ struct RatingSheet: View {
         .onAppear {
             rating = log.rating
             note = log.note ?? ""
-            minutes = log.minutes
+            minutes = log.minutes.rounded()
         }
         .onDisappear {
             if undoRequested { onUndo?() }
@@ -93,7 +93,7 @@ struct RatingSheet: View {
         return "\(item.title): \(minutes.hoursLabel(guessed: item.hoursMostlyGuessed)) across \(span)."
     }
 
-    private var timeChanged: Bool { editsTime && minutes != log.minutes }
+    private var timeChanged: Bool { editsTime && minutes != log.minutes.rounded() }
 
     /// How long the day took. Steps of 5 minutes up to an hour, then 15.
     private var timeRow: some View {
@@ -109,10 +109,13 @@ struct RatingSheet: View {
                     .foregroundStyle(Theme.muted)
             }
             Spacer()
+            // Steps land on 5 minutes up to an hour and 15 after, so they undo.
             Stepper("Time") {
-                minutes = (minutes + (minutes < 60 ? 5 : 15)).rounded()
+                let step = minutes < 60 ? 5.0 : 15.0
+                minutes = (minutes / step).rounded(.down) * step + step
             } onDecrement: {
-                minutes = max(0, minutes - (minutes <= 60 ? 5 : 15)).rounded()
+                let step = minutes <= 60 ? 5.0 : 15.0
+                minutes = max(0, (minutes / step).rounded(.up) * step - step)
             }
             .labelsHidden()
             .accessibilityIdentifier("timeStepper")
@@ -134,8 +137,8 @@ struct RatingSheet: View {
     private func save() {
         do {
             let library = Library(context: context)
-            if timeChanged { try library.setMinutes(minutes, for: log) }
             try library.rate(log, rating: rating, note: note)
+            if timeChanged { try library.setMinutes(minutes, for: log) }
         } catch {}
         dismiss()
     }

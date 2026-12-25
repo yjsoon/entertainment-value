@@ -843,6 +843,30 @@ struct LibraryTests {
         #expect(old.paid == .service(netflix.id, guessed: false))
     }
 
+    @Test("An answer for an earlier month leaves a named source and this month alone")
+    func fillLeavesNamedSource() throws {
+        let disney = Service(name: "Disney+", startedAt: .distantPast)
+        container.mainContext.insert(disney)
+        let show = insert(Item(kind: .tv, title: "Andor", runtimeMinutes: 45, status: .active))
+        let old = try #require(try library.addEpisodes(1, to: show, on: daysAgo(40)))
+        let current = try #require(try library.addEpisodes(1, to: show))
+        try library.setPaid(.service(disney.id), for: show)
+        #expect(old.paid == .unknown)
+        try library.setPaid(.free(.borrowed), for: show, filling: MonthKey(old.date).interval())
+        #expect(old.paid == .free(.borrowed, guessed: false))
+        #expect(current.paid == .service(disney.id, guessed: false))
+        #expect(show.paid == .service(disney.id, guessed: false))
+    }
+
+    @Test("A finish from before you started logging doesn't rate the days logged since")
+    func backdatedRatingStaysPut() throws {
+        let film = insert(Item(kind: .film, title: "Heat", runtimeMinutes: 170))
+        let past = try library.recordPastFinish(film, on: daysAgo(1))
+        try library.rate(past, rating: 5, note: nil)
+        let earlier = try library.logSession(on: film, minutes: 30, on: daysAgo(3))
+        #expect(earlier.usage?.rating == nil)
+    }
+
     // MARK: Services
 
     @Test("A new item takes the service last used for its medium")

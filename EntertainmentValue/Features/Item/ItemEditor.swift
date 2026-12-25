@@ -66,7 +66,7 @@ struct ItemEditor: View {
             PurchaseEditor(existing: shownPurchase) { pendingPurchase = $0 }
         }
         .sheet(item: $ratingTarget) { log in
-            RatingSheet(log: log, editsTime: !log.backdated)
+            RatingSheet(log: log, editsTime: !log.backdated && item.hasKnownKind)
         }
         .confirmationDialog("Remove \(item.title) and its history?", isPresented: $confirmingDelete, titleVisibility: .visible) {
             Button("Remove", role: .destructive) {

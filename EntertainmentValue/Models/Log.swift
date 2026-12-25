@@ -131,6 +131,8 @@ final class Log {
         let finish = (item.logs ?? [])
             .filter { $0.kind == .finished && $0.date > date }
             .min { $0.date < $1.date }
-        return finish?.rating ?? rating
+        // A finish from before you started logging ends no logged days.
+        guard let finish, !finish.backdated else { return rating }
+        return finish.rating ?? rating
     }
 }
