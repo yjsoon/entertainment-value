@@ -22,7 +22,7 @@ struct LogView: View {
                     VStack(alignment: .leading, spacing: 16) {
                         HStack(alignment: .lastTextBaseline) {
                             Text("Log")
-                                .font(Theme.display(40, weight: .heavy))
+                                .font(.largeTitle.weight(.heavy))
                             Spacer()
                             MonthPicker(month: $month)
                         }
@@ -67,7 +67,7 @@ struct MonthPicker: View {
                 Image(systemName: "chevron.down")
                     .font(.system(size: 11, weight: .bold))
             }
-            .font(Theme.text(14, weight: .semibold))
+            .font(.subheadline.weight(.semibold))
             .foregroundStyle(Theme.ink)
             .padding(.horizontal, 14)
             .padding(.vertical, 6).frame(minHeight: 36)
@@ -202,9 +202,9 @@ private struct MonthCard: View {
             HStack(alignment: .center) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(isCurrent ? "\(month.title(includeYear: false)) so far" : month.title())
-                        .font(Theme.text(15, weight: .semibold))
+                        .font(.subheadline.weight(.semibold))
                     Text("\(logged) of \(days.count) days")
-                        .font(Theme.text(13))
+                        .font(.footnote)
                         .foregroundStyle(Theme.muted)
                 }
                 Spacer()
@@ -279,9 +279,9 @@ private struct DaySection: View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .center, spacing: 8) {
                 Text(title)
-                    .font(Theme.display(21, weight: .bold))
+                    .font(.title3.weight(.bold))
                 Text(subtitle)
-                    .font(Theme.text(14))
+                    .font(.subheadline)
                     .foregroundStyle(Theme.muted)
                 Spacer()
                 Button(action: onCheckIn) {
@@ -295,7 +295,7 @@ private struct DaySection: View {
             }
             if logs.isEmpty {
                 Text("Nothing logged yet.")
-                    .font(Theme.text(14))
+                    .font(.subheadline)
                     .foregroundStyle(Theme.muted)
             } else {
                 FlowLayout(spacing: 6) {
@@ -311,7 +311,7 @@ private struct DaySection: View {
                 ForEach(logs.filter { $0.note != nil }) { log in
                     if let note = log.note, let item = log.item {
                         Text(log.isQuote ? note : "\(item.title): \(note)")
-                            .font(Theme.text(14).italic())
+                            .font(.subheadline.italic())
                             .foregroundStyle(Theme.muted)
                             .padding(.leading, 2)
                     }
@@ -351,7 +351,7 @@ struct LogChip: View {
                 .lineLimit(1)
             if let detail {
                 Text(detail)
-                    .font(Theme.text(15, weight: .bold))
+                    .font(.subheadline.weight(.bold))
                     .lineLimit(1)
             }
             if let rating = log.rating {
@@ -359,7 +359,7 @@ struct LogChip: View {
                     .foregroundStyle(item.kind.color)
             }
         }
-        .font(Theme.text(15))
+        .font(.subheadline)
         .padding(.horizontal, 10)
         .padding(.vertical, 8)
         .background(Theme.raised, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
@@ -392,7 +392,7 @@ private struct EmptyRun: View {
         HStack(spacing: 8) {
             Rectangle().fill(Theme.line).frame(height: 1)
             Text(label)
-                .font(Theme.text(14))
+                .font(.subheadline)
                 .foregroundStyle(Theme.muted)
                 .layoutPriority(1)
             if Calendar.current.isDate(first, inSameDayAs: last) {
@@ -413,7 +413,7 @@ private struct EmptyRun: View {
 
     private var addLabel: some View {
         Text("Add")
-            .font(Theme.text(13, weight: .semibold))
+            .font(.footnote.weight(.semibold))
             .foregroundStyle(Theme.ink)
             .padding(.horizontal, 12)
             .padding(.vertical, 6).frame(minHeight: 32)

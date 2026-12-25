@@ -134,7 +134,7 @@ struct DayCheckIn: View {
                     emptyState
                 } else {
                     Text(prompt(loggedCount: logs.count))
-                        .font(Theme.text(15))
+                        .font(.subheadline)
                         .foregroundStyle(Theme.muted)
                         .padding(.horizontal, 4)
                         .padding(.bottom, 4)
@@ -202,7 +202,7 @@ struct DayCheckIn: View {
         VStack(alignment: .leading, spacing: 0) {
             HStack {
                 Text(day.formatted(.dateTime.weekday(.wide).day().month(.wide)))
-                    .font(Theme.text(14, weight: .medium))
+                    .font(.subheadline.weight(.medium))
                     .foregroundStyle(Theme.muted)
                 Spacer()
                 if style == .tab {
@@ -224,14 +224,14 @@ struct DayCheckIn: View {
                     .accessibilityIdentifier("addSomething")
                 } else {
                     Button("Done") { dismiss() }
-                        .font(Theme.text(16, weight: .semibold))
+                        .font(.callout.weight(.semibold))
                         .frame(minHeight: 44)
                 }
             }
             .foregroundStyle(Theme.ink)
             HStack(alignment: .lastTextBaseline) {
                 Text(isToday ? "Today" : day.formatted(.dateTime.weekday(.wide)))
-                    .font(Theme.display(40, weight: .heavy))
+                    .font(.largeTitle.weight(.heavy))
                 Spacer()
                 DayDots(items: items, logs: logs)
                     .padding(.bottom, 10)
@@ -253,15 +253,15 @@ struct DayCheckIn: View {
             FlowerView(shares: [:])
                 .frame(width: 110, height: 110)
             Text(isToday ? "Nothing on the go" : "Nothing in progress")
-                .font(Theme.display(24, weight: .bold))
+                .font(.title2.weight(.bold))
             Text("Add what you're watching, reading, playing or listening to. Each day, tap the ones you got to.")
-                .font(Theme.body)
+                .font(.body)
                 .foregroundStyle(Theme.muted)
                 .multilineTextAlignment(.center)
             if style == .tab {
                 Button(action: onAdd) {
                     Text("Add something")
-                        .font(Theme.text(16, weight: .semibold))
+                        .font(.callout.weight(.semibold))
                         .foregroundStyle(Theme.paper)
                         .padding(.horizontal, 18)
                         .padding(.vertical, 6).frame(minHeight: 44)
@@ -290,7 +290,7 @@ struct DayCheckIn: View {
                     .underline()
                 Spacer(minLength: 0)
             }
-            .font(Theme.text(14))
+            .font(.subheadline)
             .multilineTextAlignment(.leading)
             .padding(.horizontal, 4)
             .padding(.top, 10)

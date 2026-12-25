@@ -40,11 +40,11 @@ struct CheckInRow: View {
                             .frame(width: 44, height: 58)
                         VStack(alignment: .leading, spacing: 2) {
                             Text(item.title)
-                                .font(Theme.text(17, weight: .semibold))
+                                .font(.body.weight(.semibold))
                                 .lineLimit(2)
                                 .multilineTextAlignment(.leading)
                             Text(statusLine)
-                                .font(Theme.text(13))
+                                .font(.footnote)
                                 .foregroundStyle(logged ? Theme.ink.opacity(0.75) : Theme.muted)
                                 .lineLimit(1)
                         }
@@ -84,7 +84,7 @@ struct CheckInRow: View {
             if usesPosition {
                 Button { act(.enterPosition) } label: {
                     Text(positionLabel)
-                        .font(Theme.display(24, weight: .heavy))
+                        .font(.title2.weight(.heavy))
                         .foregroundStyle(logged ? colour : Theme.ink)
                         .monospacedDigit()
                         .contentTransition(.numericText())
@@ -115,7 +115,7 @@ struct CheckInRow: View {
                 .accessibilityLabel("One fewer episode")
                 .accessibilityIdentifier("checkin.minus.\(item.title)")
                 Text("\(count)")
-                    .font(Theme.display(22, weight: .heavy))
+                    .font(.title2.weight(.heavy))
                     .monospacedDigit()
                     .contentTransition(.numericText())
                     .frame(minWidth: 20)
@@ -152,7 +152,7 @@ struct CheckInRow: View {
                         .transition(.scale.combined(with: .opacity))
                 }
                 Text(title)
-                    .font(Theme.text(15, weight: .semibold))
+                    .font(.subheadline.weight(.semibold))
             }
             .foregroundStyle(on ? item.kind.onColor : Theme.ink)
             .padding(.horizontal, 14)
@@ -199,7 +199,7 @@ struct CheckInRow: View {
             Spacer(minLength: 0)
 
             Button("Done") { act(.finish) }
-                .font(Theme.text(15, weight: .semibold))
+                .font(.subheadline.weight(.semibold))
                 .foregroundStyle(Theme.muted)
                 .frame(minWidth: 44, minHeight: 44)
                 .accessibilityLabel("Finished")
@@ -327,7 +327,7 @@ private extension String {
 private extension View {
     func readingChip(filled: Bool, colour: Color, onColour: Color) -> some View {
         self
-            .font(Theme.text(15, weight: .semibold))
+            .font(.subheadline.weight(.semibold))
             .foregroundStyle(filled ? onColour : Theme.ink)
             .padding(.horizontal, 14)
             .padding(.vertical, 6)

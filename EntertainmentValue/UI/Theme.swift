@@ -37,37 +37,6 @@ enum Theme {
         }
     }
 
-    /// Bricolage Grotesque, bundled as static cuts: a "Text" optical size for
-    /// small type and a tighter "Display" cut for 24 pt and up. Sizes scale
-    /// with Dynamic Type relative to the nearest text style.
-    static func display(_ size: CGFloat, weight: Font.Weight = .heavy) -> Font {
-        .custom(BricolageCut.name(size: size, weight: weight), size: size, relativeTo: textStyle(for: size))
-    }
-
-    /// Body copy in the same family.
-    static func text(_ size: CGFloat = 17, weight: Font.Weight = .regular) -> Font {
-        display(size, weight: weight)
-    }
-
-    static let body = text(17)
-    static let subheadline = text(15)
-    static let footnote = text(13)
-    static let caption = text(12)
-
-    private static func textStyle(for size: CGFloat) -> Font.TextStyle {
-        switch size {
-        case ..<12: .caption2
-        case ..<13: .caption
-        case ..<15: .footnote
-        case ..<16: .subheadline
-        case ..<18: .body
-        case ..<21: .title3
-        case ..<26: .title2
-        case ..<32: .title
-        default: .largeTitle
-        }
-    }
-
     /// Nonisolated on purpose: SwiftUI resolves colours on its render thread
     /// during animations, and a main-actor closure here traps.
     nonisolated private static func dynamic(
@@ -100,35 +69,13 @@ extension View {
     func paperBackground() -> some View { modifier(PaperBackground()) }
 }
 
-/// The bundled font files. Display cuts only come in the heavier weights.
-nonisolated enum BricolageCut {
-    static func name(size: CGFloat, weight: Font.Weight) -> String {
-        let style: String
-        switch weight {
-        case .ultraLight, .thin, .light, .regular: style = "Regular"
-        case .medium: style = "Medium"
-        case .semibold: style = "SemiBold"
-        case .bold: style = "Bold"
-        default: style = "ExtraBold"
-        }
-        let usesDisplay = size >= 24 && ["SemiBold", "Bold", "ExtraBold"].contains(style)
-        return "Bricolage\(usesDisplay ? "Display" : "Text")-\(style)"
-    }
-
-    static let files = [
-        "BricolageText-Regular", "BricolageText-Medium", "BricolageText-SemiBold",
-        "BricolageText-Bold", "BricolageText-ExtraBold",
-        "BricolageDisplay-SemiBold", "BricolageDisplay-Bold", "BricolageDisplay-ExtraBold",
-    ]
-}
-
 /// Section labels: a short bold line, no shouting capitals.
 struct SectionLabel: View {
     let text: String
 
     var body: some View {
         Text(text)
-            .font(Theme.display(15, weight: .bold))
+            .font(.subheadline.weight(.bold))
             .foregroundStyle(Theme.muted)
             .frame(maxWidth: .infinity, alignment: .leading)
     }

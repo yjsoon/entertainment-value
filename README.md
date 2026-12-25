@@ -15,8 +15,6 @@ It is built with SwiftUI and SwiftData for iOS 26, with no third-party dependenc
 
 There is one log per item per day. Each records how its time was worked out: measured (you picked a length), derived (from runtime or page count) or estimated (a typical length for the medium, or a reading speed of 40 pages an hour). Logs are linked to a service automatically, using the item's own service first and then the service you last used for that kind of thing.
 
-The typeface is [Bricolage Grotesque](https://github.com/ateliertriay/bricolage), bundled as static cuts under the SIL Open Font License (`EntertainmentValue/Resources/Fonts/OFL.txt`).
-
 ## Requirements
 
 - Xcode 26

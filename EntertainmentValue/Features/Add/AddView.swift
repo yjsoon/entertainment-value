@@ -62,7 +62,7 @@ struct AddView: View {
                     Section {
                         ForEach(problems, id: \.self) { Text($0) }
                     }
-                    .font(Theme.footnote)
+                    .font(.footnote)
                     .foregroundStyle(Theme.muted)
                     .listRowBackground(Color.clear)
                 }
@@ -208,10 +208,10 @@ private struct ResultRow: View {
                         .frame(width: 40, height: 58)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(result.title)
-                            .font(Theme.display(16, weight: .bold))
+                            .font(.callout.weight(.bold))
                             .lineLimit(2)
                         Text(detailLine)
-                            .font(Theme.caption)
+                            .font(.caption)
                             .foregroundStyle(Theme.muted)
                             .lineLimit(1)
                     }
@@ -228,7 +228,7 @@ private struct ResultRow: View {
                 Button("Already finished", systemImage: "checkmark.circle", action: onFinished)
             } label: {
                 Image(systemName: "ellipsis.circle")
-                    .font(Theme.text(20, weight: .semibold))
+                    .font(.title3.weight(.semibold))
                     .foregroundStyle(kind.color)
             }
             .accessibilityLabel("More ways to add \(result.title)")
