@@ -289,7 +289,7 @@ struct Library {
 
     /// Removes a day's log. Removing a finish works the status out again;
     /// removing anything else leaves it as it was, so undoing a stray tap on
-    /// something you restarted keeps it on Today.
+    /// something you restarted keeps it on the Log.
     func delete(_ log: Log) throws {
         let item = log.item
         let wasFinish = log.kind == .finished

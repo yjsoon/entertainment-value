@@ -3,7 +3,7 @@ import SwiftUI
 
 /// Shown after finishing something. Both the rating and the note are
 /// optional; swiping the sheet away saves nothing and loses nothing. When it
-/// is opened from a finished day on Today, it also offers to undo the finish.
+/// is opened from a finished day, it also offers to undo the finish.
 struct RatingSheet: View {
     let log: Log
     var onUndo: (() -> Void)?

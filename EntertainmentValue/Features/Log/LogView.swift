@@ -1,53 +1,77 @@
+import Combine
 import SwiftData
 import SwiftUI
 
-/// The diary, a day at a time: what you got to each day, with a strip
-/// showing which days of the month had anything at all.
+/// The home tab: the month at a glance, the covers of everything on the go
+/// for logging today, and what you got to each day.
 struct LogView: View {
-    enum Style {
-        /// Pushed from Today, with its own big title.
-        case standalone
-        /// Inside Library, under Library's own title.
-        case embedded
-    }
+    var onAdd: () -> Void = {}
 
-    var style: Style = .standalone
+    @Environment(\.scenePhase) private var scenePhase
     @State private var month = MonthKey(.now)
+    @State private var day = Calendar.current.startOfDay(for: .now)
+    /// True while a sheet or alert is open over the covers. The day doesn't
+    /// turn over under it; it waits until that closes.
+    @State private var presenting = false
 
     var body: some View {
-        Group {
-            switch style {
-            case .standalone:
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 16) {
-                        HStack(alignment: .lastTextBaseline) {
-                            Text("Log")
-                                .font(.largeTitle.weight(.heavy))
-                            Spacer()
-                            MonthPicker(month: $month)
-                        }
-                        .padding(.horizontal, 4)
-                        LogMonth(month: month)
-                            .id(month)
-                    }
-                    .padding(.horizontal, 16)
-                    .padding(.bottom, 32)
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                header
+                LogMonth(month: month, today: day, onAdd: onAdd) { isPresenting in
+                    presenting = isPresenting
+                    if !isPresenting { refreshDay() }
                 }
-                .paperBackground()
-                .navigationBarTitleDisplayMode(.inline)
-                .toolbar(.visible, for: .navigationBar)
-            case .embedded:
-                VStack(alignment: .leading, spacing: 16) {
-                    HStack {
-                        Spacer()
-                        MonthPicker(month: $month)
-                    }
-                    LogMonth(month: month)
-                        .id(month)
-                }
+                .id(LogMonthID(month: month, day: day))
             }
+            .padding(.horizontal, 16)
+            .padding(.bottom, 32)
+        }
+        .paperBackground()
+        .toolbar(.hidden, for: .navigationBar)
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active { refreshDay() }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged).receive(on: RunLoop.main)) { _ in
+            refreshDay()
         }
     }
+
+    private var header: some View {
+        HStack(alignment: .center, spacing: 8) {
+            Text("Log")
+                .font(.largeTitle.weight(.heavy))
+            Spacer()
+            MonthPicker(month: $month)
+            Button(action: onAdd) {
+                Image(systemName: "plus")
+                    .font(.system(size: 18, weight: .bold))
+                    .foregroundStyle(Theme.paper)
+                    .frame(width: 40, height: 40)
+                    .background(Theme.ink, in: Circle())
+                    .frame(width: 44, height: 44)
+            }
+            .accessibilityLabel("Add something")
+            .accessibilityIdentifier("addSomething")
+        }
+        .padding(.top, 8)
+        .padding(.horizontal, 4)
+    }
+
+    /// Moves to a new day once nothing is open, and follows it into a new
+    /// month when the current one was showing.
+    private func refreshDay() {
+        guard !presenting else { return }
+        let today = Calendar.current.startOfDay(for: .now)
+        guard today != day else { return }
+        if month == MonthKey(day) { month = MonthKey(today) }
+        day = today
+    }
+}
+
+private struct LogMonthID: Hashable {
+    let month: MonthKey
+    let day: Date
 }
 
 /// A menu of the last two years of months.
@@ -84,13 +108,25 @@ struct MonthPicker: View {
 /// One month of the log.
 struct LogMonth: View {
     let month: MonthKey
+    /// The day the covers log, shown when it falls in this month.
+    let today: Date
+    var onAdd: () -> Void = {}
+    var onPresentingChange: (Bool) -> Void = { _ in }
 
     @Query private var logs: [Log]
     @State private var editing: Item?
     @State private var checkInDay: CheckInDay?
 
-    init(month: MonthKey) {
+    init(
+        month: MonthKey,
+        today: Date,
+        onAdd: @escaping () -> Void = {},
+        onPresentingChange: @escaping (Bool) -> Void = { _ in }
+    ) {
         self.month = month
+        self.today = today
+        self.onAdd = onAdd
+        self.onPresentingChange = onPresentingChange
         let start = month.start()
         let end = month.end()
         _logs = Query(filter: #Predicate<Log> { $0.date >= start && $0.date < end && $0.backdated == false }, sort: \Log.date, order: .reverse)
@@ -122,6 +158,15 @@ struct LogMonth: View {
         let days = self.days
         VStack(alignment: .leading, spacing: 18) {
             MonthCard(month: month, days: days.reversed(), logsByDay: byDay)
+            if month == MonthKey(today) {
+                VStack(alignment: .leading, spacing: 2) {
+                    QuickLog(day: today, onAdd: onAdd, onPresentingChange: onPresentingChange)
+                    Text("Tap a cover to log it. Hold for more.")
+                        .font(.footnote)
+                        .foregroundStyle(Theme.muted)
+                        .padding(.horizontal, 4)
+                }
+            }
             ForEach(LogSection.build(days: days, logsByDay: byDay)) { section in
                 switch section.content {
                 case let .day(day, dayLogs):
@@ -139,11 +184,7 @@ struct LogMonth: View {
             ItemEditor(item: item)
         }
         .sheet(item: $checkInDay) { target in
-            NavigationStack {
-                DayCheckIn(day: target.date, style: .sheet)
-                    .paperBackground()
-                    .toolbar(.hidden, for: .navigationBar)
-            }
+            BackfillSheet(day: target.date)
         }
     }
 }
@@ -268,12 +309,15 @@ private struct DayStrip: View {
     }
 }
 
-/// "Today Sat 18" and the day's chips, with any notes underneath.
+/// "Yesterday Thu 24" and a cover for each thing logged that day, with a few
+/// words under it, then any notes.
 private struct DaySection: View {
     let day: Date
     let logs: [Log]
     let onOpen: (Item) -> Void
     let onCheckIn: () -> Void
+
+    private var isToday: Bool { Calendar.current.isDateInToday(day) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -284,27 +328,32 @@ private struct DaySection: View {
                     .font(.subheadline)
                     .foregroundStyle(Theme.muted)
                 Spacer()
-                Button(action: onCheckIn) {
-                    Image(systemName: "pencil")
-                        .font(.system(size: 14, weight: .semibold))
-                        .foregroundStyle(Theme.muted)
-                        .frame(width: 44, height: 44)
+                if !isToday {
+                    Button(action: onCheckIn) {
+                        Image(systemName: "pencil")
+                            .font(.system(size: 14, weight: .semibold))
+                            .foregroundStyle(Theme.muted)
+                            .frame(width: 44, height: 44)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Change \(title)")
+                    .accessibilityIdentifier("change.\(day.formatted(.iso8601.year().month().day()))")
                 }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Change \(title)")
             }
+            .frame(minHeight: 44)
             if logs.isEmpty {
-                Text("Nothing logged yet.")
+                Text(isToday ? "Nothing yet today." : "Nothing logged.")
                     .font(.subheadline)
                     .foregroundStyle(Theme.muted)
             } else {
-                FlowLayout(spacing: 6) {
+                FlowLayout(spacing: 10) {
                     ForEach(logs) { log in
                         if let item = log.item {
                             Button { onOpen(item) } label: {
-                                LogChip(log: log, item: item)
+                                LogThumb(log: log, item: item)
                             }
                             .buttonStyle(.plain)
+                            .accessibilityIdentifier("thumb.\(item.title)")
                         }
                     }
                 }
@@ -337,47 +386,75 @@ private struct DaySection: View {
     }
 }
 
-/// A dot, the title and what happened: "Andor ×2", "Piranesi 38 → 43%".
-struct LogChip: View {
+/// A small cover and what happened: "×2", "→ 43%", "played", or the stars
+/// it got.
+struct LogThumb: View {
     let log: Log
     let item: Item
 
     var body: some View {
-        HStack(spacing: 6) {
-            Circle()
-                .fill(item.kind.color)
-                .frame(width: 8, height: 8)
-            Text(item.title)
+        VStack(spacing: 4) {
+            ArtworkView(url: item.artworkURL, kind: item.kind, cornerRadius: 7)
+                .frame(width: 52, height: 78)
+            Text(note)
+                .font(.caption.weight(.bold))
+                .foregroundStyle(log.rating == nil ? Theme.ink : item.kind.color)
                 .lineLimit(1)
-            if let detail {
-                Text(detail)
-                    .font(.subheadline.weight(.bold))
-                    .lineLimit(1)
-            }
-            if let rating = log.rating {
-                Text(Stars.text(rating))
-                    .foregroundStyle(item.kind.color)
-            }
+                .minimumScaleFactor(0.7)
         }
-        .font(.subheadline)
-        .padding(.horizontal, 10)
-        .padding(.vertical, 8)
-        .background(Theme.raised, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-        .accessibilityElement(children: .combine)
+        .frame(width: 60)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(item.title), \(spokenNote)")
     }
 
-    private var detail: String? {
-        LogDetail.text(
-            kind: item.kind,
-            logKind: log.kind,
-            count: log.count,
-            percent: log.percent,
-            previousPercent: item.percent(before: log.date),
-            page: log.page,
-            previousPage: item.page(before: log.date),
-            minutes: log.minutes,
-            measured: log.durationSource == .measured
+    private var short: String {
+        LogDetail.short(
+            kind: item.kind, logKind: log.kind, count: log.count, percent: log.percent,
+            page: log.page, minutes: log.minutes, measured: log.durationSource == .measured
         )
+    }
+
+    private var note: String {
+        log.rating.map(Stars.text) ?? short
+    }
+
+    private var spokenNote: String {
+        guard let rating = log.rating else { return short }
+        return "\(short), \(rating.formatted()) stars"
+    }
+}
+
+/// An earlier day's covers, four across, for filling in a day you missed.
+private struct BackfillSheet: View {
+    let day: Date
+
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                HStack(alignment: .firstTextBaseline) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(day.formatted(.dateTime.weekday(.wide)))
+                            .font(.largeTitle.weight(.heavy))
+                        Text(day.formatted(.dateTime.day().month(.wide)))
+                            .font(.subheadline)
+                            .foregroundStyle(Theme.muted)
+                    }
+                    Spacer()
+                    Button("Done") { dismiss() }
+                        .font(.body.weight(.semibold))
+                        .frame(minHeight: 44)
+                }
+                Text("Tap a cover to log it for this day. Hold for more.")
+                    .font(.subheadline)
+                    .foregroundStyle(Theme.muted)
+                QuickLog(day: day, arrangement: .grid)
+            }
+            .padding(20)
+        }
+        .paperBackground()
+        .presentationDragIndicator(.visible)
     }
 }
 

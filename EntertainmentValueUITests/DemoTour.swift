@@ -16,18 +16,33 @@ final class DemoTour: XCTestCase {
         print("DEMO_START \(Date().timeIntervalSince1970)")
         pause(3)
 
-        // The daily check-in: two episodes, a bit of reading, a game session.
-        tap(element("checkin.plus.Andor"))
+        // The Log: tap covers to log them once. Two episodes of Andor, 5%
+        // more of Piranesi, and a session of Hades II.
+        tap(element("quick.Andor"))
         pause(1)
-        tap(element("checkin.plus.Andor"))
+        tap(element("quick.Andor"))
         pause(1.5)
-        tap(element("checkin.step.Piranesi"))
+        tap(element("quick.Piranesi"))
         pause(1.5)
-        tap(element("checkin.toggle.Hades II"))
+        tap(element("quick.Hades II"))
         pause(2)
 
+        // Hold a cover for more: a third episode, then how long a game lasted.
+        hold(element("quick.Andor"))
+        pause(1.5)
+        tap(element("hold.plus"))
+        pause(1.5)
+        tap(element("hold.done"))
+        pause(1.5)
+        hold(element("quick.Hades II"))
+        pause(1.5)
+        tap(element("hold.session.120"))
+        pause(1.5)
+        tap(element("hold.done"))
+        pause(1.5)
+
         // Watch a film, rate it on the dial and leave a note.
-        tap(element("checkin.toggle.Sinners"))
+        tap(element("quick.Sinners"))
         pause(1.5)
         let dial = app.descendants(matching: .any)["ratingDial"]
         if dial.waitForExistence(timeout: 4) {
@@ -47,8 +62,8 @@ final class DemoTour: XCTestCase {
         pause(2.5)
         relaunchIfNeeded()
 
-        // The edit screen for a book.
-        tap(element("checkin.open.Piranesi"))
+        // The edit screen for a book, from today's covers in the feed.
+        tap(element("thumb.Piranesi"))
         pause(2.5)
         app.swipeUp()
         pause(2)
@@ -57,15 +72,18 @@ final class DemoTour: XCTestCase {
         tap(app.buttons["Cancel"])
         pause(1.5)
 
-        // The log, a day at a time.
-        tap(element("openLog"))
-        pause(3)
+        // Down the feed, then fill in an earlier day.
         app.swipeUp()
         pause(2.5)
+        let change = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'change.'")).firstMatch
+        tap(change)
+        pause(2)
+        tap(element("quick.Saga, Vol. 1"))
+        pause(2)
+        tap(app.buttons["Done"].firstMatch)
+        pause(1.5)
         app.swipeDown()
         pause(1)
-        app.navigationBars.buttons.firstMatch.tap()
-        pause(1.5)
 
         // Value: what each service cost per hour this month.
         tap(tab("Value"))
@@ -75,7 +93,7 @@ final class DemoTour: XCTestCase {
         app.swipeDown()
         pause(1)
 
-        // Library: the shelf, then the log inside it.
+        // Library: the shelf.
         tap(tab("Library"))
         pause(3)
         app.swipeUp()
@@ -95,7 +113,7 @@ final class DemoTour: XCTestCase {
         tap(app.buttons["Close"])
         pause(1)
 
-        tap(tab("Today"))
+        tap(tab("Log"))
         pause(3)
     }
 
@@ -119,6 +137,14 @@ final class DemoTour: XCTestCase {
     private func tap(_ element: XCUIElement) {
         if element.waitForExistence(timeout: 5) {
             element.tap()
+        } else {
+            XCTContext.runActivity(named: "Missing element: \(element)") { _ in }
+        }
+    }
+
+    private func hold(_ element: XCUIElement) {
+        if element.waitForExistence(timeout: 5) {
+            element.press(forDuration: 0.9)
         } else {
             XCTContext.runActivity(named: "Missing element: \(element)") { _ in }
         }
