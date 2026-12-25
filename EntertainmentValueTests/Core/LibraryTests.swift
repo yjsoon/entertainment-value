@@ -802,6 +802,47 @@ struct LibraryTests {
         #expect(log.percent == 50)
     }
 
+    // MARK: Honest value
+
+    @Test("A rating covers every day of that read, and only that read")
+    func ratingCoversTheRun() throws {
+        let book = insert(Item(kind: .book, title: "Piranesi", pageCount: 272, status: .active))
+        let first = try library.setPercent(30, on: book, day: daysAgo(3))
+        let second = try library.setPercent(60, on: book, day: daysAgo(2))
+        let finish = try library.finish(book, on: daysAgo(1))
+        try library.rate(finish, rating: 5, note: nil)
+        let reread = try library.setPercent(10, on: book)
+        #expect(first.usage?.rating == 5)
+        #expect(second.usage?.rating == 5)
+        #expect(finish.usage?.rating == 5)
+        #expect(reread.usage?.rating == nil)
+    }
+
+    @Test("A time you set is kept as yours, and a film's finish counts the rest")
+    func editMinutes() throws {
+        let film = insert(Item(kind: .film, title: "Heat", runtimeMinutes: 170, status: .active))
+        let part = try library.logSession(on: film, minutes: 60, on: daysAgo(2))
+        let finish = try library.finish(film, on: daysAgo(1))
+        #expect(finish.minutes == 110)
+        try library.setMinutes(90, for: part)
+        #expect(part.minutes == 90)
+        #expect(part.durationSource == .measured)
+        #expect(finish.minutes == 80)
+    }
+
+    @Test("Saying where something's from fills that month's unlinked days")
+    func fillUnlinkedMonth() throws {
+        let netflix = Service(name: "Netflix", startedAt: .distantPast)
+        container.mainContext.insert(netflix)
+        let show = insert(Item(kind: .tv, title: "Andor", runtimeMinutes: 45, status: .active))
+        let old = try #require(try library.addEpisodes(1, to: show, on: daysAgo(40)))
+        try library.addEpisodes(1, to: show)
+        #expect(old.paid == .unknown)
+        let month = MonthKey(old.date)
+        try library.setPaid(.service(netflix.id), for: show, filling: month.interval())
+        #expect(old.paid == .service(netflix.id, guessed: false))
+    }
+
     // MARK: Services
 
     @Test("A new item takes the service last used for its medium")

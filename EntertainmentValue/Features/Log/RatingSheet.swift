@@ -3,9 +3,11 @@ import SwiftUI
 
 /// Shown after finishing something. Both the rating and the note are
 /// optional; swiping the sheet away saves nothing and loses nothing. When it
-/// is opened from a finished day, it also offers to undo the finish.
+/// is opened from a finished day, it also offers to undo the finish. From an
+/// item's history it also sets how long the day took.
 struct RatingSheet: View {
     let log: Log
+    var editsTime = false
     var onUndo: (() -> Void)?
 
     @Environment(\.modelContext) private var context
@@ -13,6 +15,7 @@ struct RatingSheet: View {
     @State private var rating: Double?
     @State private var note = ""
     @State private var undoRequested = false
+    @State private var minutes: Double = 0
 
     var body: some View {
         let kind = log.item?.kind ?? .film
@@ -30,6 +33,7 @@ struct RatingSheet: View {
             RatingDial(rating: $rating, color: kind.color)
                 .accessibilityIdentifier("ratingDial")
                 .frame(height: 150)
+            if editsTime { timeRow }
             TextField("One sentence for future you?", text: $note, axis: .vertical)
                 .font(.body)
                 .accessibilityIdentifier("noteField")
@@ -56,19 +60,21 @@ struct RatingSheet: View {
                 }
                     .buttonStyle(.borderedProminent)
                     .tint(kind.color)
+                    .accessibilityIdentifier("ratingSave")
                     .disabled(rating == nil && note.trimmingCharacters(in: .whitespaces).isEmpty
-                        && log.rating == nil && log.note == nil)
+                        && log.rating == nil && log.note == nil && !timeChanged)
             }
             .font(.callout.weight(.semibold))
         }
         .padding(20)
         }
         .scrollBounceBehavior(.basedOnSize)
-        .presentationDetents([.height(440), .large])
+        .presentationDetents([.height(editsTime ? 520 : 440), .large])
         .presentationBackground(Theme.paper)
         .onAppear {
             rating = log.rating
             note = log.note ?? ""
+            minutes = log.minutes
         }
         .onDisappear {
             if undoRequested { onUndo?() }
@@ -84,11 +90,53 @@ struct RatingSheet: View {
         let first = logs.map(\.date).min() ?? log.date
         let months = max(1, Calendar.current.dateComponents([.month], from: first, to: log.date).month.map { $0 + 1 } ?? 1)
         let span = months == 1 ? "one month" : "\(months) months"
-        return "\(item.title): \(minutes.hoursLabel) across \(span)."
+        return "\(item.title): \(minutes.hoursLabel(guessed: item.hoursMostlyGuessed)) across \(span)."
+    }
+
+    private var timeChanged: Bool { editsTime && minutes != log.minutes }
+
+    /// How long the day took. Steps of 5 minutes up to an hour, then 15.
+    private var timeRow: some View {
+        let guessed = !timeChanged && log.durationSource == .estimated
+        return HStack(spacing: 12) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(minutes.hoursLabel(guessed: guessed))
+                    .font(.title3.weight(.bold))
+                    .monospacedDigit()
+                    .contentTransition(.numericText())
+                Text(timeSource)
+                    .font(.caption)
+                    .foregroundStyle(Theme.muted)
+            }
+            Spacer()
+            Stepper("Time") {
+                minutes = (minutes + (minutes < 60 ? 5 : 15)).rounded()
+            } onDecrement: {
+                minutes = max(0, minutes - (minutes <= 60 ? 5 : 15)).rounded()
+            }
+            .labelsHidden()
+            .accessibilityIdentifier("timeStepper")
+            .accessibilityValue(minutes.hoursLabel)
+        }
+        .padding(12)
+        .background(Theme.raised, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+    }
+
+    private var timeSource: String {
+        if timeChanged { return "Your time" }
+        switch log.durationSource {
+        case .measured: return "Your time"
+        case .derived: return "From the running time"
+        case .estimated: return "A guess. Change it if you know"
+        }
     }
 
     private func save() {
-        try? Library(context: context).rate(log, rating: rating, note: note)
+        do {
+            let library = Library(context: context)
+            if timeChanged { try library.setMinutes(minutes, for: log) }
+            try library.rate(log, rating: rating, note: note)
+        } catch {}
         dismiss()
     }
 }

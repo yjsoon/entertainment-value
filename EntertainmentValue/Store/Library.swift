@@ -212,6 +212,19 @@ struct Library {
         return log
     }
 
+    /// Sets how long a day took, as you remember or timed it. The day keeps
+    /// what else it holds; a film's later finish counts what's left.
+    func setMinutes(_ minutes: Double, for log: Log) throws {
+        guard let item = log.item else { return }
+        try requireKnownKind(item)
+        guard minutes.isFinite else { throw LibraryError.invalidEntry("That isn't a length of time.") }
+        log.minutes = max(0, minutes)
+        log.durationSource = .measured
+        item.updatedAt = now()
+        recalculateNext(of: item, after: log.date)
+        try saveIfNeeded()
+    }
+
     /// Sets how far through a book or comic you got on a day. Reaching 100%
     /// finishes it.
     @discardableResult
@@ -785,8 +798,10 @@ struct Library {
     /// current watch or read-through move with it (including one just
     /// finished), so a guessed link that was wrong is fixed where it counts
     /// now. Earlier months and earlier read-throughs keep theirs. An import
-    /// can set a guessed default; the edit screen always names one.
-    func setPaid(_ paid: Payment, for item: Item) throws {
+    /// can set a guessed default; the edit screen always names one. Days in
+    /// `filling` that count against nothing take it too, for sorting out an
+    /// earlier month from Value.
+    func setPaid(_ paid: Payment, for item: Item, filling interval: DateInterval? = nil) throws {
         if case let .service(id, _) = paid, !allServiceIDs().contains(id) {
             throw LibraryError.unknownService(id)
         }
@@ -795,6 +810,11 @@ struct Library {
         if old != paid {
             // A day that named its own payment, such as a borrowed copy, keeps it.
             for log in currentRun(of: item) where log.paid == old || log.paid == .unknown || log.paid.guessed {
+                apply(paid, to: log)
+            }
+        }
+        if let interval {
+            for log in item.dayLogs where interval.contains(log.date) && log.paid == .unknown {
                 apply(paid, to: log)
             }
         }

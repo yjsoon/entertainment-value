@@ -115,6 +115,11 @@ struct ValueMathTests {
         #expect(summary.hours == 70)
         #expect(summary.costPerHour?.roundedToCents == Decimal(string: "0.76"))
         #expect(summary.freeMinutes == 7 * 60)
+        #expect(summary.freeMostlyEstimated)
+        // The 5.5 estimated hours of reading and 12 timed hours of play are
+        // linked to nothing; the library book and the services are.
+        #expect(summary.unattributedMinutes == 17.5 * 60)
+        #expect(!summary.unattributedMostlyEstimated)
         #expect(summary.finishes == 3)
         #expect(summary.services.map(\.serviceID) == [netflix, disney, spotify])
 

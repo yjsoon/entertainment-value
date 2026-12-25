@@ -56,6 +56,10 @@ struct QuickLog: View {
     /// Opened once the hold sheet has gone, since one sheet can't open over
     /// another.
     @State private var afterHold: AfterHold?
+    /// Something just logged for the first time with nobody saying where
+    /// it's from. Asked once the other sheets have gone.
+    @State private var askingSource: Item?
+    @State private var pendingSource: Item?
     @State private var tapCount = 0
 
     private enum AfterHold {
@@ -149,8 +153,11 @@ struct QuickLog: View {
         .sheet(item: $holding, onDismiss: openAfterHold) { item in
             HoldSheet(item: item, day: day, errorMessage: $errorMessage) { perform($0, on: item) }
         }
-        .sheet(item: $ratingTarget) { target in
+        .sheet(item: $ratingTarget, onDismiss: askPendingSource) { target in
             RatingSheet(log: target.log, onUndo: { undoFinish(target) })
+        }
+        .sheet(item: $askingSource) { item in
+            SourcePrompt(item: item)
         }
         .sheet(item: $editing) { item in
             ItemEditor(item: item)
@@ -199,6 +206,7 @@ struct QuickLog: View {
 
     private var isPresenting: Bool {
         holding != nil || afterHold != nil || ratingTarget != nil || editing != nil || errorMessage != nil
+            || askingSource != nil
     }
 
     /// One tap logs once: another episode, another 5% or 20 pages, "played"
@@ -272,6 +280,10 @@ struct QuickLog: View {
                 return
             }
             tapCount += 1
+            switch action {
+            case .remove, .shelve: break
+            default: askSourceIfFirst(item)
+            }
         } catch {
             errorMessage = error.localizedDescription
         }
@@ -293,10 +305,31 @@ struct QuickLog: View {
     private func openAfterHold() {
         switch afterHold {
         case let .rating(target): ratingTarget = target
-        case let .edit(item): editing = item
-        case nil: break
+        case let .edit(item):
+            editing = item
+            pendingSource = nil
+        case nil: askPendingSource()
         }
         afterHold = nil
+    }
+
+    /// After the first day logged on something, asks where it's from unless
+    /// someone has already said.
+    private func askSourceIfFirst(_ item: Item) {
+        guard item.hasKnownKind, item.dayLogs.count == 1 else { return }
+        guard item.paid == .unknown || item.paid.guessed else { return }
+        if holding != nil || ratingTarget != nil || afterHold != nil {
+            pendingSource = item
+        } else {
+            askingSource = item
+        }
+    }
+
+    private func askPendingSource() {
+        guard let item = pendingSource else { return }
+        pendingSource = nil
+        // Undoing the finish may have taken the day away again.
+        if item.dayLogs.count == 1 { askingSource = item }
     }
 
     private func undoFinish(_ target: RatingTarget) {

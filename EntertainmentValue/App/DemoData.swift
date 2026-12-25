@@ -37,7 +37,7 @@ enum DemoData {
         func item(
             _ kind: MediaKind, _ title: String, creator: String? = nil, year: Int? = nil,
             runtime: Int? = nil, pages: Int? = nil, status: ItemStatus,
-            service: Service? = nil, free: FreeReason? = nil, cover: String? = nil
+            service: Service? = nil, free: FreeReason? = nil, guessed: Bool = false, cover: String? = nil
         ) -> Item {
             let item = Item(
                 kind: kind, title: title, creator: creator, year: year,
@@ -46,6 +46,7 @@ enum DemoData {
             )
             item.serviceID = service?.id
             item.freeReason = free
+            item.serviceChosen = (service != nil || free != nil) && !guessed
             context.insert(item)
             return item
         }
@@ -62,6 +63,8 @@ enum DemoData {
             )
             log.rating = rating
             log.note = note
+            log.serviceChosen = item.serviceChosen
+            log.bought = item.bought
             context.insert(log)
             item.lastActivityAt = max(item.lastActivityAt, date)
             item.updatedAt = item.lastActivityAt
@@ -82,7 +85,10 @@ enum DemoData {
             log(piranesi, .progress, day(daysAgo, hour: 23), minutes: minutes, .estimated, percent: percent)
         }
 
-        let hades = item(.game, "Hades II", creator: "Supergiant Games", year: 2025, status: .active, service: steam)
+        // Bought on Steam: the purchase names the shop.
+        let hades = item(.game, "Hades II", creator: "Supergiant Games", year: 2025, status: .active)
+        hades.bought = true
+        hades.serviceChosen = true
         for (minutes, daysAgo, source) in [(90.0, 14, DurationSource.measured), (60, 8, .estimated), (120, 4, .measured), (60, 1, .estimated)] {
             log(hades, .session, day(daysAgo, hour: 22), minutes: minutes, source)
         }
@@ -96,7 +102,8 @@ enum DemoData {
         let saga = item(.comic, "Saga, Vol. 1", creator: "Brian K. Vaughan", pages: 160, status: .active, free: .library)
         log(saga, .progress, day(6, hour: 20), minutes: 30, .estimated, percent: 38)
 
-        let sinners = item(.film, "Sinners", creator: "Ryan Coogler", year: 2025, runtime: 137, status: .active, service: netflix)
+        // Linked to Netflix by guess, so its first log asks where it's from.
+        let sinners = item(.film, "Sinners", creator: "Ryan Coogler", year: 2025, runtime: 137, status: .active, service: netflix, guessed: true)
         sinners.lastActivityAt = day(2, hour: 18)
 
         // Finished this month
@@ -112,7 +119,12 @@ enum DemoData {
         // Up next
         _ = item(.film, "Dune: Part Two", creator: "Denis Villeneuve", year: 2024, runtime: 166, status: .planned)
         _ = item(.game, "Blue Prince", year: 2025, status: .planned)
-        _ = item(.book, "The Bee Sting", creator: "Paul Murray", year: 2023, pages: 656, status: .planned)
+        // A paperback from somewhere, never said where: Value lists it as
+        // linked to nothing.
+        let beeSting = item(.book, "The Bee Sting", creator: "Paul Murray", year: 2023, pages: 656, status: .active)
+        for (percent, daysAgo, minutes) in [(4.0, 9, 66.0), (9, 4, 82)] {
+            log(beeSting, .progress, day(daysAgo, hour: 21), minutes: minutes, .estimated, percent: percent)
+        }
 
         try? context.save()
     }

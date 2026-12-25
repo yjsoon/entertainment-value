@@ -114,11 +114,23 @@ final class Log {
             minutes: minutes,
             source: durationSource,
             serviceID: serviceID,
-            purchaseItemID: nil,
+            purchaseItemID: bought ? item.id : nil,
             freeReason: freeReason,
-            rating: rating,
+            rating: runRating,
             kind: item.kind,
-            finishedSomething: kind == .finished
+            finishedSomething: kind == .finished,
+            itemID: item.id
         )
+    }
+
+    /// The rating that covers this day: the one on the finish that ends its
+    /// watch, read or playthrough, so every hour of it counts, not only the
+    /// last day's. A day not yet finished keeps its own, if it has one.
+    var runRating: Double? {
+        guard kind != .finished, let item else { return rating }
+        let finish = (item.logs ?? [])
+            .filter { $0.kind == .finished && $0.date > date }
+            .min { $0.date < $1.date }
+        return finish?.rating ?? rating
     }
 }

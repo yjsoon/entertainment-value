@@ -168,6 +168,13 @@ final class Item {
         (logs ?? []).reduce(0) { $0 + $1.minutes }
     }
 
+    /// More than half of its hours are guesses rather than timed or worked
+    /// out from a running time.
+    var hoursMostlyGuessed: Bool {
+        let guessed = (logs ?? []).filter { $0.durationSource == .estimated }.reduce(0) { $0 + $1.minutes }
+        return totalMinutes > 0 && guessed * 2 > totalMinutes
+    }
+
     var subtitleLine: String {
         var parts: [String] = [kind.displayName]
         if let year { parts.append(String(year)) }
