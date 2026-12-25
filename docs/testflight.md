@@ -9,12 +9,12 @@ Entertainment Value ships to TestFlight the same way as Halation: one Xcode Clou
 | Source | `main` of `yjsoon/entertainment-value` |
 | Start | Daily at 03:00 Asia/Singapore, plus manual start on `main` |
 | Action | Archive `EntertainmentValue` (`EntertainmentValue.xcodeproj`) for any iOS device, clean build |
-| Xcode | Xcode 26.6. Xcode 27 does not compile the app yet: it rejects `PetalShape`'s `Shape` conformance in `UI/Flower.swift` |
+| Xcode | Xcode 26.6. Xcode 27 does not compile the app yet: it rejects `PetalShape`'s `Shape` conformance in `UI/Flower.swift`. Apple has said uploads need the iOS 27 SDK from April 2027, so that needs fixing before then |
 | Distribution | `APP_STORE_ELIGIBLE` (TestFlight and App Store), so builds can reach external testers. Nothing submits them for App Store review or release |
 | Internal testers | `EVal Internal`, which has access to all builds and gets each one once it has processed |
-| External testers | `EVal Public`, joined through its public link. A **TestFlight External Testing** post-action adds each build to it and submits it for Beta App Review |
+| External testers | `EVal Public`, joined through its public link. Apple only allows the link once a build is in TestFlight, so the script turns it on in a later run. A **TestFlight External Testing** post-action adds each build to the group and submits it for Beta App Review |
 | Export compliance | `ITSAppUsesNonExemptEncryption` is `false` in `EntertainmentValue/Resources/Info.plist`, so builds need no encryption answer |
-| Search keys | [`ci_scripts/ci_post_clone.sh`](../ci_scripts/ci_post_clone.sh) writes `Configuration/Secrets.xcconfig.local` from the workflow's secret environment variables `TMDB_READ_ACCESS_TOKEN` and `RAWG_API_KEY`. Without them, film, TV and game search need a key entered in Settings |
+| Search keys | [`ci_scripts/ci_post_clone.sh`](../ci_scripts/ci_post_clone.sh) writes `Configuration/Secrets.xcconfig.local` from the workflow's secret environment variables `TMDB_READ_ACCESS_TOKEN` and `RAWG_API_KEY`. Without them, film, TV and game search need a key entered in Settings. The keys end up readable inside the app, so use keys that can be revoked |
 
 ## Build numbers
 
@@ -35,17 +35,21 @@ ASC_KEY_ID=... ASC_ISSUER_ID=... ASC_PRIVATE_KEY_PATH=/path/AuthKey.p8 \
 
 The `BETA_*` values are the owner's feedback address and Beta App Review contact. They stay out of the repository; when one is unset, the script keeps what App Store Connect already has, and lists any that Beta App Review still needs. `--submit` adds the newest build to `EVal Public` and submits it for Beta App Review when it is ready. Use it for a build that missed the post-action.
 
-The API does not expose Xcode Cloud post-actions, so the script only writes the workflow when one of its own fields differs. Check that the post-action is still there after any run that writes the workflow. It needs a Tinkertanker key with Admin or App Manager access.
+The API does not expose Xcode Cloud post-actions or environment variables, so the script only writes the workflow when one of its own fields differs. Whether a rewrite keeps them is untested, so after any run that writes the workflow, check the post-action and both secret variables are still there. It needs a Tinkertanker key with Admin or App Manager access.
 
 ## One-time owner setup
 
-The App Store Connect API cannot create an app record, an Xcode Cloud product or repository access, so these steps need YJ:
+The App Store Connect API cannot create an app record, an Xcode Cloud product or repository access, so these steps need YJ. The bundle ID is already registered.
 
-1. In App Store Connect, **Apps > + > New App**: iOS, name of YJ's choice, primary language English (U.K.), bundle ID `com.tinkertanker.entertainment-value` (already registered), SKU `entertainment-value`, full access.
-2. In Xcode 26.6 or newer, open `EntertainmentValue.xcodeproj`, choose **Integrate > Create Workflow…**, select the `EntertainmentValue` app with team Tinkertanker, and grant Xcode Cloud access to `yjsoon/entertainment-value` on GitHub when asked (only that repository). Finish with **Close**, not **Start First Build**, then disable the **Default** workflow Xcode created, because it builds on every push.
-3. Run `bun scripts/xcode-cloud-workflow.ts --apply` with a Tinkertanker key and the `BETA_*` values. It stops with `blocked:` until steps 1 and 2 are done. This turns on the daily build, so run it only when the app is ready for testers.
-4. In App Store Connect (**Xcode Cloud > Manage Workflows**), edit **Daily TestFlight**: add the secret environment variables `TMDB_READ_ACCESS_TOKEN` and `RAWG_API_KEY`, and under **Post-Actions** add **TestFlight External Testing** with the group `EVal Public`.
-5. Add internal testers, starting with YJ, to `EVal Internal`.
+1. Merge this setup to `main`. The workflow builds `main`, and Xcode reads the bundle ID from the project it has open.
+2. In App Store Connect, **Apps > + > New App**: iOS, name of YJ's choice, primary language English (U.K.), bundle ID `com.tinkertanker.entertainment-value`, SKU `entertainment-value`, full access.
+3. In Xcode 26.6 or newer, open `EntertainmentValue.xcodeproj` from `main`, choose **Integrate > Create Workflow…**, select the `EntertainmentValue` app with team Tinkertanker, and grant Xcode Cloud access to `yjsoon/entertainment-value` when asked. On GitHub, add it to the Xcode Cloud app's selected repositories and keep `yjsoon/halation` there. Finish with **Close**, not **Start First Build**, then disable the **Default** workflow Xcode created, because it builds on every push.
+4. Run `bun scripts/xcode-cloud-workflow.ts --apply` with a Tinkertanker key and the `BETA_*` values. It stops with `blocked:` until steps 2 and 3 are done. It creates both groups, so don't create them by hand: an internal group made without access to all builds stops the script. This turns on the daily build at 03:00, so run it only when the app is ready for testers, and do step 5 straight after.
+5. In App Store Connect (**Xcode Cloud > Manage Workflows**), edit **Daily TestFlight**: add the secret environment variables `TMDB_READ_ACCESS_TOKEN` and `RAWG_API_KEY`, and under **Post-Actions** add **TestFlight External Testing** with the group `EVal Public`.
+6. Add internal testers, starting with YJ, to `EVal Internal`.
+7. Once the first build is in TestFlight, run the script with `--apply` again to turn on the public link.
+
+The TestFlight app is a different app from any copy installed from Xcode under the old bundle ID `com.yjsoon.whatfun`. It starts empty, and the old copy keeps its own data, so keep the old one until its data has been moved across.
 
 ## Agent boundaries
 

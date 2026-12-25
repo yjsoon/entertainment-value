@@ -161,13 +161,18 @@ if (contactsMissing.length) console.log("Beta App Review details: waiting for th
 else await ensure("Beta App Review details", matches(reviewWant, review.attributes), () =>
   asc("PATCH", `/v1/betaAppReviewDetails/${review.id}`, { data: { type: "betaAppReviewDetails", id: review.id, attributes: reviewWant } }));
 
-// External group with an unlimited public link.
+// External group with an unlimited public link. Apple refuses the link until
+// the app has a build in TestFlight, so a new app gets the group now and the
+// link on a later run; a refusal must not stop the workflow below.
 let external = groups.find((g) => !g.attributes.isInternalGroup && g.attributes.name === EXTERNAL_GROUP);
 const groupWant = { publicLinkEnabled: true, publicLinkLimitEnabled: false, feedbackEnabled: true };
 await ensure(`External group ${EXTERNAL_GROUP}`, !!external && matches(groupWant, external.attributes), async () => {
-  external = (external
-    ? await asc("PATCH", `/v1/betaGroups/${external.id}`, { data: { type: "betaGroups", id: external.id, attributes: groupWant } })
-    : await asc("POST", "/v1/betaGroups", { data: { type: "betaGroups", attributes: { name: EXTERNAL_GROUP, ...groupWant }, relationships: { app } } })).data;
+  external ??= (await asc("POST", "/v1/betaGroups", { data: { type: "betaGroups", attributes: { name: EXTERNAL_GROUP, feedbackEnabled: true }, relationships: { app } } })).data;
+  try {
+    external = (await asc("PATCH", `/v1/betaGroups/${external.id}`, { data: { type: "betaGroups", id: external.id, attributes: groupWant } })).data;
+  } catch (error) {
+    console.log(`Public link refused for now; run again once a build is in TestFlight (${(error as Error).message})`);
+  }
 });
 console.log(`Public link: ${external?.attributes.publicLink ?? "none yet"}`);
 
