@@ -27,6 +27,14 @@ final class Log {
     /// A finish recorded for something done before you started logging. It
     /// carries no hours and stays out of the day-by-day views.
     var backdated: Bool = false
+    /// Who wrote it: you in the app, an agent, or an import.
+    var originRaw: String = LogOrigin.you.rawValue
+    /// True when the service or free reason was named rather than guessed
+    /// from the service last used. Older logs read as guessed.
+    var serviceChosen: Bool = false
+    /// Bought outright, with no service or free reason. Tells a bought day
+    /// apart from one nobody said anything about.
+    var bought: Bool = false
     var item: Item?
 
     init(
@@ -65,6 +73,22 @@ final class Log {
     var durationSource: DurationSource {
         get { DurationSource(rawValue: durationSourceRaw) ?? .estimated }
         set { durationSourceRaw = newValue.rawValue }
+    }
+
+    var origin: LogOrigin {
+        get { LogOrigin(rawValue: originRaw) ?? .you }
+        set { originRaw = newValue.rawValue }
+    }
+
+    /// A service, free reason or purchase that nobody named.
+    var serviceGuessed: Bool { paid.guessed }
+
+    /// What this day's hours count against.
+    var paid: Payment {
+        if let serviceID { return .service(serviceID, guessed: !serviceChosen) }
+        if let freeReason { return .free(freeReason, guessed: !serviceChosen) }
+        if bought { return .bought(guessed: !serviceChosen) }
+        return .unknown
     }
 
     var freeReason: FreeReason? {

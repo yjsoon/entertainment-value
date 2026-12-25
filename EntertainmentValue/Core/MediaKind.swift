@@ -132,3 +132,29 @@ nonisolated enum FreeReason: String, CaseIterable, Codable, Sendable {
         }
     }
 }
+
+/// Who wrote a log.
+nonisolated enum LogOrigin: String, CaseIterable, Codable, Sendable {
+    /// Tapped or typed in the app.
+    case you
+    /// Written by an agent on your behalf.
+    case agent
+    /// Brought in from a file.
+    case `import`
+}
+
+/// What a log's hours, or an item's usual watching or reading, count
+/// against. `guessed` is true when nobody named it.
+nonisolated enum Payment: Equatable, Sendable {
+    case service(UUID, guessed: Bool = false)
+    case bought(guessed: Bool = false)
+    case free(FreeReason, guessed: Bool = false)
+    case unknown
+
+    var guessed: Bool {
+        switch self {
+        case let .service(_, guessed), let .bought(guessed), let .free(_, guessed): guessed
+        case .unknown: false
+        }
+    }
+}

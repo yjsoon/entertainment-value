@@ -32,6 +32,10 @@ The value maths, logging rules and store are covered by unit tests in `Entertain
 
 Everything is stored on the device. CloudKit is switched off for now; the model gives every stored property a default so that private sync can be turned on later.
 
+The stored models are versioned (`Store/Schema.swift`), and each new version comes with a migration step, so an update never starts you from scratch. If the library can't be opened, the app says so and offers to try again or to start a new library; starting again moves the old files into a dated "Set aside" folder rather than deleting them.
+
+Every change goes through `Store/Library.swift`. Taps in the app, agents and imports use the same rules: one log per item per day, each log records who wrote it and whether its service was named or guessed, and agent and import writes (`record`) never guess a service.
+
 ## License
 
 Entertainment Value is available under the MIT License.

@@ -413,7 +413,7 @@ struct ItemEditor: View {
             source = .service(id)
         } else if let reason = item.freeReason {
             source = .free(reason)
-        } else if !purchases.isEmpty {
+        } else if item.bought || !purchases.isEmpty {
             source = .bought
         } else {
             source = .none
@@ -441,8 +441,7 @@ struct ItemEditor: View {
 
     private func save(removingPurchases: Bool) {
         do {
-            let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
-            if !trimmed.isEmpty, trimmed != item.title { item.title = trimmed }
+            try library.rename(item, to: title)
             if item.kind.isPaged {
                 // Lengths first, while days are still read in the old units.
                 let pages = Int(pageCountText.trimmingCharacters(in: .whitespaces)).flatMap { $0 > 0 ? $0 : nil }
@@ -455,23 +454,19 @@ struct ItemEditor: View {
             }
             if source != loadedSource {
                 switch source {
-                case .none, .bought:
-                    try library.setService(nil, freeReason: nil, for: item)
-                case let .service(id):
-                    try library.setService(id, freeReason: nil, for: item)
-                case let .free(reason):
-                    try library.setService(nil, freeReason: reason, for: item)
+                case .none: try library.setPaid(.unknown, for: item)
+                case .bought: try library.setPaid(.bought(), for: item)
+                case let .service(id): try library.setPaid(.service(id), for: item)
+                case let .free(reason): try library.setPaid(.free(reason), for: item)
                 }
             }
             if source == .bought, let pendingPurchase {
-                pendingPurchase.apply(to: purchases.last, itemID: item.id, in: context)
+                try library.savePurchase(pendingPurchase, replacing: purchases.last, for: item)
             }
             if removingPurchases {
-                for purchase in purchases { context.delete(purchase) }
+                try library.deletePurchases(of: item)
             }
             try library.setStatus(status, for: item)
-            item.updatedAt = .now
-            try context.save()
             dismiss()
         } catch {
             errorMessage = error.localizedDescription

@@ -2,12 +2,52 @@ import Foundation
 import SwiftData
 
 /// All writes go through here so every log follows the same rules: one log
-/// per item per day, the service is worked out, and nothing is required.
+/// per item per day, the service is worked out for the day logged, and
+/// nothing is required.
+///
+/// Where things live:
+/// - A rating and note belong to a finish log and cover that whole watch,
+///   read or playthrough.
+/// - Each log records who wrote it (`origin`) and whether its service or
+///   free reason was named or guessed (`serviceChosen`). In-app taps may
+///   guess from the service last used; agent and import writes go through
+///   `record`, which never guesses.
 @MainActor
 struct Library {
     let context: ModelContext
     var now: () -> Date = { .now }
     var calendar: Calendar = .current
+    /// Saves after every change. Turn it off to make many changes, such as
+    /// an import, and call `save()` once at the end.
+    var autosave = true
+
+    enum LibraryError: LocalizedError {
+        /// The item's medium was written by a newer version of the app.
+        case unknownKind(String)
+        /// A log id that already belongs to a different item.
+        case logBelongsToAnotherItem(UUID)
+        /// A service id that isn't in the library.
+        case unknownService(UUID)
+        /// A log that breaks the format's rules, such as a negative length.
+        case invalidEntry(String)
+
+        var errorDescription: String? {
+            switch self {
+            case let .unknownKind(raw): "This version doesn't know how to log \u{201C}\(raw)\u{201D}. Update the app to log it."
+            case .logBelongsToAnotherItem: "That log belongs to something else in your library."
+            case .unknownService: "That service isn't in your library."
+            case let .invalidEntry(reason): reason
+            }
+        }
+    }
+
+    func save() throws {
+        try context.save()
+    }
+
+    private func saveIfNeeded() throws {
+        if autosave { try context.save() }
+    }
 
     // MARK: Adding
 
@@ -18,7 +58,7 @@ struct Library {
                 existing.status = .active
                 existing.lastActivityAt = now()
             }
-            try context.save()
+            try saveIfNeeded()
             return existing
         }
         let kind = MediaKind(metadataType: result.mediaType)
@@ -37,16 +77,42 @@ struct Library {
             now: now()
         )
         context.insert(item)
-        try context.save()
+        try saveIfNeeded()
         return item
     }
 
     @discardableResult
     func addManually(kind: MediaKind, title: String, status: ItemStatus) throws -> Item {
+        // The same title typed twice is the same thing.
+        let key = Self.matchKey(title)
+        let kindRaw = kind.rawValue
+        let sameKind = try context.fetch(FetchDescriptor<Item>(predicate: #Predicate { $0.kindRaw == kindRaw }))
+        if let existing = sameKind.first(where: { Self.matchKey($0.title) == key }) {
+            if status == .active, existing.status != .active {
+                existing.status = .active
+                existing.lastActivityAt = now()
+            }
+            try saveIfNeeded()
+            return existing
+        }
         let item = Item(kind: kind, title: title, status: status, now: now())
         context.insert(item)
-        try context.save()
+        try saveIfNeeded()
         return item
+    }
+
+    /// A title with case, spacing and punctuation ignored.
+    static func matchKey(_ title: String) -> String {
+        title.folding(options: [.caseInsensitive, .diacriticInsensitive, .widthInsensitive], locale: nil)
+            .unicodeScalars.filter(CharacterSet.alphanumerics.contains).map(String.init).joined()
+    }
+
+    func rename(_ item: Item, to title: String) throws {
+        let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, trimmed != item.title else { return }
+        item.title = trimmed
+        item.updatedAt = now()
+        try saveIfNeeded()
     }
 
     /// Fills in runtime, page count and seasons once details arrive.
@@ -69,7 +135,7 @@ struct Library {
         item.pageCount = pageCount
         item.updatedAt = now()
         if changed { rederiveMinutes(of: item) }
-        try context.save()
+        try saveIfNeeded()
     }
 
     private func existingItem(for result: MetadataSearchResult) throws -> Item? {
@@ -87,6 +153,7 @@ struct Library {
     /// Adds or takes away episodes on a day. Going to zero removes the day.
     @discardableResult
     func addEpisodes(_ delta: Int, to item: Item, on day: Date? = nil) throws -> Log? {
+        try requireKnownKind(item)
         let day = day ?? now()
         let existing = item.log(on: day, calendar: calendar)
         guard existing != nil || delta > 0 else { return nil }
@@ -107,6 +174,7 @@ struct Library {
     /// tap removes it.
     @discardableResult
     func toggleDay(_ item: Item, on day: Date? = nil) throws -> Log? {
+        try requireKnownKind(item)
         let day = day ?? now()
         if let existing = item.log(on: day, calendar: calendar) {
             // Only a plain "read" or "played" is undone by a second tap. A day
@@ -132,6 +200,7 @@ struct Library {
     /// A sitting of a chosen length. Replaces a one-tap guess on the same day.
     @discardableResult
     func logSession(on item: Item, minutes: Double, on day: Date? = nil) throws -> Log {
+        try requireKnownKind(item)
         let day = day ?? now()
         let log = item.log(on: day, calendar: calendar)
             ?? makeLog(item, kind: .session, on: day, minutes: 0, source: .measured)
@@ -146,6 +215,7 @@ struct Library {
     /// finishes it.
     @discardableResult
     func setPercent(_ percent: Double, on item: Item, day: Date? = nil) throws -> Log {
+        try requireKnownKind(item)
         let day = day ?? now()
         let target = percent.clamped(to: 0...100)
         if target >= 100 { return try finish(item, on: day) }
@@ -182,6 +252,7 @@ struct Library {
     /// Sets the page reached on a day. The last page finishes it.
     @discardableResult
     func setPage(_ page: Int, on item: Item, day: Date? = nil) throws -> Log {
+        try requireKnownKind(item)
         let day = day ?? now()
         let target = max(0, page)
         if let pageCount = item.pageCount, pageCount > 0, target >= pageCount {
@@ -206,6 +277,7 @@ struct Library {
     /// show or game over.
     @discardableResult
     func finish(_ item: Item, on day: Date? = nil) throws -> Log {
+        try requireKnownKind(item)
         let day = day ?? now()
         let existing = item.log(on: day, calendar: calendar)
         let log = existing ?? makeLog(
@@ -234,20 +306,20 @@ struct Library {
         log.rating = rating.map { ($0 * 2).rounded() / 2 }.map { $0.clamped(to: 0.5...5) }
         let trimmed = note?.trimmingCharacters(in: .whitespacesAndNewlines)
         log.note = (trimmed?.isEmpty ?? true) ? nil : trimmed
-        try context.save()
+        try saveIfNeeded()
     }
 
     func start(_ item: Item) throws {
         item.status = .active
         item.updatedAt = now()
         item.lastActivityAt = now()
-        try context.save()
+        try saveIfNeeded()
     }
 
     func shelve(_ item: Item) throws {
         item.status = .shelved
         item.updatedAt = now()
-        try context.save()
+        try saveIfNeeded()
     }
 
     /// Sets the status from the edit screen. Finished means finished today
@@ -268,7 +340,7 @@ struct Library {
             } else if sinceLastFinish.isEmpty {
                 item.status = .finished
                 item.updatedAt = now()
-                try context.save()
+                try saveIfNeeded()
             } else {
                 try finish(item)
             }
@@ -277,14 +349,14 @@ struct Library {
         case .planned, .shelved:
             item.status = status
             item.updatedAt = now()
-            try context.save()
+            try saveIfNeeded()
         }
     }
 
     func setProgressMode(_ mode: ProgressMode, for item: Item) throws {
         item.progressMode = mode
         item.updatedAt = now()
-        try context.save()
+        try saveIfNeeded()
     }
 
     /// Removes a day's log. Removing a finish works the status out again;
@@ -304,12 +376,231 @@ struct Library {
             }
             recalculateReading(of: item, after: date)
         }
-        try context.save()
+        try saveIfNeeded()
     }
 
     private func detach(_ log: Log) {
         log.item?.logs?.removeAll { $0.id == log.id }
         context.delete(log)
+    }
+
+    // MARK: Recording from an agent or an import
+
+    /// Writes one log from an agent or an import, following the data
+    /// format's merge rules. Nothing is guessed: `paid` is stored as given.
+    ///
+    /// - The same id: the entry replaces that log. An id that already belongs
+    ///   to a different item is refused, so a bad file can't move history.
+    /// - The same item and day: merged into that day's log. A finish wins;
+    ///   the larger count, page and percent win; minutes go to the better
+    ///   source (measured, then derived, then estimated), then the larger
+    ///   number; a rating, note or paid only fills a gap.
+    /// - Otherwise a log is added. A backdated finish only meets another
+    ///   backdated finish on the same day.
+    ///
+    /// Minutes left out are worked out the way a tap would. Saves unless
+    /// `autosave` is off.
+    @discardableResult
+    func record(_ entry: LogEntry, for item: Item, paid: Payment, by origin: LogOrigin) throws -> Log {
+        try requireKnownKind(item)
+        try validate(entry, paid: paid)
+        let log: Log
+        if let id = entry.id, let existing = try storedLog(withID: id) {
+            guard existing.item?.id == item.id else { throw LibraryError.logBelongsToAnotherItem(id) }
+            if let other = matchingLog(for: entry, of: item, excluding: id) {
+                // The corrected copy moved onto a day that already has a log.
+                detach(existing)
+                merge(entry, paid: paid, into: other, of: item)
+                log = other
+            } else {
+                overwrite(existing, with: entry, paid: paid, origin: origin, of: item)
+                log = existing
+            }
+        } else if let match = matchingLog(for: entry, of: item, excluding: nil) {
+            merge(entry, paid: paid, into: match, of: item)
+            log = match
+        } else {
+            log = Log(item: item, kind: entry.kind, date: recordedDate(for: entry), minutes: 0, durationSource: .estimated)
+            if let id = entry.id { log.id = id }
+            context.insert(log)
+            if item.logs?.contains(where: { $0.id == log.id }) != true {
+                item.logs = (item.logs ?? []) + [log]
+            }
+            overwrite(log, with: entry, paid: paid, origin: origin, of: item)
+        }
+
+        if log.backdated {
+            // A later log means it's been picked up again since.
+            if !(item.logs ?? []).contains(where: { !$0.backdated && $0.date > log.date }) {
+                item.status = .finished
+            }
+            item.updatedAt = now()
+            item.lastActivityAt = max(item.lastActivityAt, log.date)
+            try saveIfNeeded()
+        } else {
+            // Old history doesn't bring a shelved item back; only a newest day does.
+            let staysShelved = item.status == .shelved
+                && (item.logs ?? []).contains { $0.id != log.id && $0.date > log.date }
+            recalculateReading(of: item, after: log.date)
+            try touch(item, logged: log.date)
+            if staysShelved {
+                item.status = .shelved
+                try saveIfNeeded()
+            }
+        }
+        return log
+    }
+
+    private func validate(_ entry: LogEntry, paid: Payment) throws {
+        if let minutes = entry.minutes {
+            guard minutes >= 0, minutes.isFinite else { throw LibraryError.invalidEntry("Minutes can't be negative.") }
+            guard entry.durationSource != nil else { throw LibraryError.invalidEntry("Minutes need to say how they were worked out.") }
+        }
+        if let percent = entry.percent, !(0...100).contains(percent) {
+            throw LibraryError.invalidEntry("A percentage has to be from 0 to 100.")
+        }
+        if let count = entry.count, count < 0 { throw LibraryError.invalidEntry("A count can't be negative.") }
+        if let page = entry.page, page < 0 { throw LibraryError.invalidEntry("A page can't be negative.") }
+        if let rating = entry.rating {
+            guard entry.kind == .finished else { throw LibraryError.invalidEntry("Only a finish can have a rating.") }
+            guard (0.5...5).contains(rating), (rating * 2).rounded() == rating * 2 else {
+                throw LibraryError.invalidEntry("A rating is half stars from 0.5 to 5.")
+            }
+        }
+        if entry.backdated, entry.kind != .finished {
+            throw LibraryError.invalidEntry("Only a finish can be backdated.")
+        }
+        if calendar.startOfDay(for: entry.day) > calendar.startOfDay(for: now()) {
+            throw LibraryError.invalidEntry("That day hasn't happened yet.")
+        }
+        if case let .service(id, _) = paid, !allServiceIDs().contains(id) {
+            throw LibraryError.unknownService(id)
+        }
+    }
+
+    private func storedLog(withID id: UUID) throws -> Log? {
+        var descriptor = FetchDescriptor<Log>(predicate: #Predicate { $0.id == id })
+        descriptor.fetchLimit = 1
+        return try context.fetch(descriptor).first
+    }
+
+    private func matchingLog(for entry: LogEntry, of item: Item, excluding id: UUID?) -> Log? {
+        (item.logs ?? []).filter { log in
+            log.id != id
+                && log.backdated == entry.backdated
+                && (!entry.backdated || log.kind == .finished)
+                && calendar.isDate(log.date, inSameDayAs: entry.day)
+        }.max { $0.date < $1.date }
+    }
+
+    /// Today's logs are dated now; other days, and backdated finishes, midday.
+    private func recordedDate(for entry: LogEntry) -> Date {
+        if entry.backdated {
+            return calendar.date(byAdding: .hour, value: 12, to: calendar.startOfDay(for: entry.day)) ?? entry.day
+        }
+        return timestamp(for: entry.day)
+    }
+
+    /// Sets every field from the entry, as a corrected copy of the record.
+    private func overwrite(_ log: Log, with entry: LogEntry, paid: Payment, origin: LogOrigin, of item: Item) {
+        if !calendar.isDate(log.date, inSameDayAs: entry.day) || log.backdated != entry.backdated {
+            log.date = recordedDate(for: entry)
+        }
+        log.kind = entry.kind
+        log.backdated = entry.backdated
+        log.count = entry.count ?? Self.defaultCount(for: entry.kind, of: item)
+        log.season = entry.episode == nil ? nil : (entry.season ?? 1)
+        log.episode = entry.episode
+        log.page = entry.page
+        log.percent = entry.percent
+        log.rating = entry.rating
+        log.note = Self.cleanNote(entry.note)
+        finishReading(log, of: item)
+        apply(paid, to: log)
+        log.origin = origin
+        if log.backdated {
+            log.minutes = 0
+            log.durationSource = .estimated
+        } else if let minutes = entry.minutes, let source = entry.durationSource {
+            log.minutes = minutes
+            log.durationSource = source
+        } else {
+            (log.minutes, log.durationSource) = workedOutMinutes(for: log, of: item)
+        }
+    }
+
+    /// Combines an entry into the day's log without adding numbers together,
+    /// so running the same file twice changes nothing.
+    private func merge(_ entry: LogEntry, paid: Payment, into log: Log, of item: Item) {
+        if entry.kind == .finished { log.kind = .finished }
+        log.count = max(log.count, entry.count ?? Self.defaultCount(for: entry.kind, of: item))
+        log.page = [log.page, entry.page].compactMap { $0 }.max()
+        log.percent = [log.percent, entry.percent].compactMap { $0 }.max()
+        if let episode = entry.episode {
+            let season = entry.season ?? 1
+            if log.episode == nil || (season, episode) > (log.season ?? 1, log.episode ?? 0) {
+                log.season = season
+                log.episode = episode
+            }
+        }
+        finishReading(log, of: item)
+        if log.rating == nil { log.rating = entry.rating }
+        if log.note == nil { log.note = Self.cleanNote(entry.note) }
+        if log.paid == .unknown { apply(paid, to: log) }
+        guard !log.backdated else { return }
+        let (minutes, source) = entry.minutes.flatMap { minutes in entry.durationSource.map { (minutes, $0) } }
+            ?? workedOutMinutes(for: log, of: item)
+        let rank: (DurationSource) -> Int = { [.estimated, .derived, .measured].firstIndex(of: $0) ?? 0 }
+        if rank(source) > rank(log.durationSource)
+            || (source == log.durationSource && minutes > log.minutes) {
+            log.minutes = minutes
+            log.durationSource = source
+        }
+    }
+
+    /// A finished book or comic is at the end, as a tapped finish is.
+    private func finishReading(_ log: Log, of item: Item) {
+        guard log.kind == .finished, item.kind.isPaged else { return }
+        log.percent = 100
+        log.page = item.pageCount ?? log.page
+    }
+
+    private static func defaultCount(for kind: LogKind, of item: Item) -> Int {
+        kind == .finished && item.kind.isEpisodic ? 0 : 1
+    }
+
+    private static func cleanNote(_ note: String?) -> String? {
+        let trimmed = note?.trimmingCharacters(in: .whitespacesAndNewlines)
+        return (trimmed?.isEmpty ?? true) ? nil : trimmed
+    }
+
+    /// The minutes a tap would give a log like this one.
+    private func workedOutMinutes(for log: Log, of item: Item) -> (Double, DurationSource) {
+        let runtime = item.runtimeMinutes.map(Double.init)
+        let fromRuntime: DurationSource = runtime == nil ? .estimated : .derived
+        switch item.kind {
+        case .tv, .podcast:
+            return (Double(log.count) * (runtime ?? item.kind.fallbackMinutes), log.count == 0 ? .estimated : fromRuntime)
+        case .film:
+            if log.kind == .finished { return (filmFinishMinutes(for: log, of: item), fromRuntime) }
+            return (runtime ?? item.kind.fallbackMinutes, fromRuntime)
+        case .book, .comic:
+            if log.kind == .finished { return (readingFinishMinutes(for: log, of: item), .estimated) }
+            if let percent = log.percent {
+                return (max(ReadingMath.minimumMinutes, ReadingMath.minutes(
+                    fromPercent: item.percent(before: log.date, calendar: calendar),
+                    toPercent: percent, pageCount: item.pageCount, kind: item.kind
+                )), .estimated)
+            }
+            if let page = log.page {
+                return (max(ReadingMath.minimumMinutes, ReadingMath.minutes(
+                    fromPage: item.page(before: log.date, calendar: calendar), toPage: page, kind: item.kind
+                )), .estimated)
+            }
+            return (ReadingMath.plainReadMinutes, .estimated)
+        case .game:
+            return (log.kind == .finished ? 0 : item.kind.fallbackMinutes, .estimated)
+        }
     }
 
     // MARK: Undoing a finish
@@ -380,7 +671,47 @@ struct Library {
             if item.status != .shelved { item.status = .active }
         }
         item.updatedAt = now()
-        try context.save()
+        try saveIfNeeded()
+    }
+
+    // MARK: Purchases and services
+
+    /// Writes what you paid into an existing purchase, or adds one.
+    func savePurchase(_ draft: PurchaseDraft, replacing purchase: Purchase?, for item: Item) throws {
+        if let purchase {
+            purchase.amount = draft.amount
+            purchase.currencyCode = draft.currencyCode.uppercased()
+            purchase.homeRate = draft.homeRate
+            purchase.date = draft.date
+            purchase.serviceID = draft.shopID
+        } else {
+            context.insert(Purchase(
+                itemID: item.id, serviceID: draft.shopID, amount: draft.amount,
+                currencyCode: draft.currencyCode, homeRate: draft.homeRate, date: draft.date
+            ))
+        }
+        item.updatedAt = now()
+        try saveIfNeeded()
+    }
+
+    func deletePurchases(of item: Item) throws {
+        let id = item.id
+        for purchase in try context.fetch(FetchDescriptor<Purchase>(predicate: #Predicate { $0.itemID == id })) {
+            context.delete(purchase)
+        }
+        item.updatedAt = now()
+        try saveIfNeeded()
+    }
+
+    /// Adds a service, or saves changes made to one. `edit` sets its fields.
+    @discardableResult
+    func saveService(_ existing: Service?, named name: String, edit: (Service) -> Void) throws -> Service {
+        let service = existing ?? Service(name: name)
+        if existing == nil { context.insert(service) }
+        service.name = name.trimmingCharacters(in: .whitespaces)
+        edit(service)
+        try saveIfNeeded()
+        return service
     }
 
     func delete(_ item: Item) throws {
@@ -389,26 +720,51 @@ struct Library {
             context.delete(purchase)
         }
         context.delete(item)
-        try context.save()
+        try saveIfNeeded()
     }
 
-    /// Changes where an item is from. This month's days in the current watch
-    /// or read-through move with it (including one just finished), so a
-    /// guessed link that was wrong is fixed where it counts now. Earlier
-    /// months and earlier read-throughs keep theirs.
-    func setService(_ serviceID: UUID?, freeReason: FreeReason?, for item: Item) throws {
-        let reason = serviceID == nil ? freeReason : nil
-        let changed = item.serviceID != serviceID || item.freeReason != reason
-        item.serviceID = serviceID
-        item.freeReason = reason
+    /// Changes how an item is usually paid for. This month's days in the
+    /// current watch or read-through move with it (including one just
+    /// finished), so a guessed link that was wrong is fixed where it counts
+    /// now. Earlier months and earlier read-throughs keep theirs. An import
+    /// can set a guessed default; the edit screen always names one.
+    func setPaid(_ paid: Payment, for item: Item) throws {
+        if case let .service(id, _) = paid, !allServiceIDs().contains(id) {
+            throw LibraryError.unknownService(id)
+        }
+        let changed = item.paid != paid
+        apply(paid, toItem: item)
         if changed {
-            for log in currentRun(of: item) {
-                log.serviceID = serviceID
-                log.freeReason = reason
-            }
+            for log in currentRun(of: item) { apply(paid, to: log) }
         }
         item.updatedAt = now()
-        try context.save()
+        try saveIfNeeded()
+    }
+
+    private func apply(_ paid: Payment, toItem item: Item) {
+        item.serviceID = nil
+        item.freeReason = nil
+        item.bought = false
+        switch paid {
+        case let .service(id, _): item.serviceID = id
+        case let .free(reason, _): item.freeReason = reason
+        case .bought: item.bought = true
+        case .unknown: break
+        }
+        item.serviceChosen = paid != .unknown && !paid.guessed
+    }
+
+    private func apply(_ paid: Payment, to log: Log) {
+        log.serviceID = nil
+        log.freeReason = nil
+        log.bought = false
+        switch paid {
+        case let .service(id, _): log.serviceID = id
+        case let .free(reason, _): log.freeReason = reason
+        case .bought: log.bought = true
+        case .unknown: break
+        }
+        log.serviceChosen = paid != .unknown && !paid.guessed
     }
 
     /// The logs since the finish before the latest log, within the latest
@@ -438,16 +794,25 @@ struct Library {
         source: DurationSource,
         count: Int = 1
     ) -> Log {
-        // A link to a deleted or cancelled service is dropped and worked out again.
-        if let id = item.serviceID, !activeServiceIDs().contains(id) {
+        let running = activeServiceIDs(on: day)
+        // A link to a service that's gone is dropped and worked out again.
+        if let id = item.serviceID, !allServiceIDs().contains(id) {
             item.serviceID = nil
+            item.serviceChosen = false
         }
         // Something marked free (library, borrowed, gift) or bought outright is
         // never auto-linked to a subscription.
-        if item.serviceID == nil, item.freeReason == nil, !hasPurchase(item),
-           let id = resolveService(for: item).serviceID {
+        let hasPurchase = hasPurchase(item)
+        if item.serviceID == nil, item.freeReason == nil, !item.bought, !hasPurchase,
+           let id = resolveService(for: item, on: day).serviceID {
             item.serviceID = id
+            item.serviceChosen = false
         }
+        // The day counts against the item's service only if that service was
+        // running that day; a day before it started or after it ended is
+        // left unlinked rather than charged to it.
+        let serviceID = item.serviceID.flatMap { running.contains($0) ? $0 : nil }
+        let freeReason = item.serviceID == nil ? item.freeReason : nil
         let log = Log(
             item: item,
             kind: kind,
@@ -455,9 +820,15 @@ struct Library {
             minutes: minutes,
             durationSource: source,
             count: count,
-            serviceID: item.serviceID,
-            freeReason: item.serviceID == nil ? item.freeReason : nil
+            serviceID: serviceID,
+            freeReason: freeReason
         )
+        log.serviceChosen = item.serviceChosen && (serviceID != nil || freeReason != nil)
+        if serviceID == nil, freeReason == nil, item.serviceID == nil, item.bought || hasPurchase {
+            // A purchase on the item is a fact, so a day it covers counts as named.
+            log.bought = true
+            log.serviceChosen = item.serviceChosen || hasPurchase
+        }
         context.insert(log)
         if item.logs?.contains(where: { $0.id == log.id }) != true {
             item.logs = (item.logs ?? []) + [log]
@@ -563,6 +934,10 @@ struct Library {
         }
     }
 
+    private func requireKnownKind(_ item: Item) throws {
+        guard item.hasKnownKind else { throw LibraryError.unknownKind(item.kindRaw) }
+    }
+
     /// Saves after a log changed, moving the item's status to match.
     private func touch(_ item: Item, logged day: Date) throws {
         item.updatedAt = now()
@@ -585,22 +960,34 @@ struct Library {
                 item.status = .active
             }
         }
-        try context.save()
+        try saveIfNeeded()
     }
 
-    func resolveService(for item: Item) -> ServiceResolution {
-        ServiceLinker.resolve(
+    func resolveService(for item: Item, on day: Date? = nil) -> ServiceResolution {
+        let day = day ?? now()
+        return ServiceLinker.resolve(
             existing: item.serviceID,
             providerMatches: [],
-            lastUsedForKind: lastUsedService(for: item.kind, excluding: item.id),
-            activeServiceIDs: activeServiceIDs()
+            lastUsedForKind: lastUsedService(for: item.kind, excluding: item.id, before: day),
+            activeServiceIDs: activeServiceIDs(on: day)
         )
     }
 
-    /// Subscriptions that are still running. Shops are never auto-linked.
-    private func activeServiceIDs() -> Set<UUID> {
+    /// Subscriptions running on a day: started by its end and not cancelled
+    /// before it began. Shops are never auto-linked.
+    func activeServiceIDs(on day: Date) -> Set<UUID> {
+        let start = calendar.startOfDay(for: day)
+        let end = calendar.date(byAdding: .day, value: 1, to: start) ?? start.addingTimeInterval(86_400)
         let services = (try? context.fetch(FetchDescriptor<Service>())) ?? []
-        return Set(services.filter { $0.isActive && $0.kind == .subscription }.map(\.id))
+        return Set(services.filter { service in
+            service.kind == .subscription
+                && service.startedAt < end
+                && (service.cancelledAt.map { $0 > start } ?? true)
+        }.map(\.id))
+    }
+
+    private func allServiceIDs() -> Set<UUID> {
+        Set(((try? context.fetch(FetchDescriptor<Service>())) ?? []).map(\.id))
     }
 
     private func hasPurchase(_ item: Item) -> Bool {
@@ -621,15 +1008,19 @@ struct Library {
             purchase.serviceID = nil
         }
         context.delete(service)
-        try context.save()
+        try saveIfNeeded()
     }
 
     /// Adds something you finished before you started logging. It's kept as
-    /// a backdated finish: no hours, and not shown as today's activity.
+    /// a backdated finish on the day you finished it (today when you don't
+    /// say): no hours, and not shown in the day-by-day views.
     @discardableResult
-    func recordPastFinish(_ item: Item) throws -> Log {
+    func recordPastFinish(_ item: Item, on day: Date? = nil) throws -> Log {
+        try requireKnownKind(item)
+        let finishedOn = day.map { calendar.date(byAdding: .hour, value: 12, to: calendar.startOfDay(for: $0)) ?? $0 } ?? now()
         // Today already has a log: that day becomes the finish, keeping its hours.
-        if let today = item.log(on: now(), calendar: calendar) {
+        if day == nil || calendar.isDate(finishedOn, inSameDayAs: now()),
+           let today = item.log(on: now(), calendar: calendar) {
             today.kind = .finished
             if item.kind.isPaged {
                 today.percent = 100
@@ -637,10 +1028,10 @@ struct Library {
             }
             item.status = .finished
             item.updatedAt = now()
-            try context.save()
+            try saveIfNeeded()
             return today
         }
-        let log = Log(item: item, kind: .finished, date: now(), minutes: 0, durationSource: .estimated)
+        let log = Log(item: item, kind: .finished, date: finishedOn, minutes: 0, durationSource: .estimated)
         log.backdated = true
         if item.kind.isPaged {
             log.page = item.pageCount
@@ -651,20 +1042,45 @@ struct Library {
         if item.logs?.contains(where: { $0.id == log.id }) != true {
             item.logs = (item.logs ?? []) + [log]
         }
-        item.status = .finished
+        // A later log means it's been picked up again since.
+        if !(item.logs ?? []).contains(where: { !$0.backdated && $0.date > finishedOn }) {
+            item.status = .finished
+        }
         item.updatedAt = now()
-        item.lastActivityAt = now()
-        try context.save()
+        item.lastActivityAt = max(item.lastActivityAt, finishedOn)
+        try saveIfNeeded()
         return log
     }
 
-    private func lastUsedService(for kind: MediaKind, excluding itemID: UUID) -> UUID? {
+    private func lastUsedService(for kind: MediaKind, excluding itemID: UUID, before day: Date) -> UUID? {
+        let end = calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: day)) ?? day
         var descriptor = FetchDescriptor<Log>(
-            predicate: #Predicate { $0.serviceID != nil },
+            predicate: #Predicate { $0.serviceID != nil && $0.date < end },
             sortBy: [SortDescriptor(\.date, order: .reverse)]
         )
         descriptor.fetchLimit = 50
         let recent = (try? context.fetch(descriptor)) ?? []
         return recent.first { $0.item?.kind == kind && $0.item?.id != itemID }?.serviceID
     }
+}
+
+/// One log as an agent or an import describes it. `day` is any moment in
+/// that local calendar day. Leave `id` out and the log is matched by item and
+/// day only, with a new id made when it's added.
+nonisolated struct LogEntry: Sendable {
+    var id: UUID?
+    var day: Date
+    var kind: LogKind
+    /// Episodes that day. Defaults to 1, or 0 on a TV or podcast finish.
+    var count: Int?
+    var season: Int?
+    var episode: Int?
+    var page: Int?
+    var percent: Double?
+    /// Leave out to have it worked out like a tap. Needs `durationSource`.
+    var minutes: Double?
+    var durationSource: DurationSource?
+    var rating: Double?
+    var note: String?
+    var backdated = false
 }
