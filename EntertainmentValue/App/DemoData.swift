@@ -122,8 +122,10 @@ enum DemoData {
         // A paperback from somewhere, never said where: Value lists it as
         // linked to nothing.
         let beeSting = item(.book, "The Bee Sting", creator: "Paul Murray", year: 2023, pages: 656, status: .active)
-        for (percent, daysAgo, minutes) in [(4.0, 9, 66.0), (9, 4, 82)] {
-            log(beeSting, .progress, day(daysAgo, hour: 21), minutes: minutes, .estimated, percent: percent)
+        // The later day stays in this month, so Value lists it even early on.
+        let recent = max(0, min(4, calendar.component(.day, from: now) - 1))
+        for (percent, daysAgo, hour, minutes) in [(4.0, 9, 21, 66.0), (9, recent, recent == 0 ? 0 : 21, 82)] {
+            log(beeSting, .progress, day(daysAgo, hour: hour), minutes: minutes, .estimated, percent: percent)
         }
 
         try? context.save()

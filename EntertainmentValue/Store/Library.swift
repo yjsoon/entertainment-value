@@ -808,10 +808,15 @@ struct Library {
             throw LibraryError.unknownService(id)
         }
         let old = item.paid
+        // A service only takes days it was running on, as a tap does.
+        let fits: (Log) -> Bool = { log in
+            guard case let .service(id, _) = paid else { return true }
+            return activeServiceIDs(on: log.date).contains(id)
+        }
         // An answer for an earlier month only fills that month, unless nobody
         // had named a source for the item at all.
         if let interval, old != .unknown, !old.guessed {
-            for log in item.dayLogs where interval.contains(log.date) && log.paid == .unknown {
+            for log in item.dayLogs where interval.contains(log.date) && log.paid == .unknown && fits(log) {
                 apply(paid, to: log)
             }
             item.updatedAt = now()
@@ -821,12 +826,12 @@ struct Library {
         apply(paid, toItem: item)
         if old != paid {
             // A day that named its own payment, such as a borrowed copy, keeps it.
-            for log in currentRun(of: item) where log.paid == old || log.paid == .unknown || log.paid.guessed {
+            for log in currentRun(of: item) where (log.paid == old || log.paid == .unknown || log.paid.guessed) && fits(log) {
                 apply(paid, to: log)
             }
         }
         if let interval {
-            for log in item.dayLogs where interval.contains(log.date) && log.paid == .unknown {
+            for log in item.dayLogs where interval.contains(log.date) && log.paid == .unknown && fits(log) {
                 apply(paid, to: log)
             }
         }

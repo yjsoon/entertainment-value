@@ -16,6 +16,7 @@ struct RatingSheet: View {
     @State private var note = ""
     @State private var undoRequested = false
     @State private var minutes: Double = 0
+    @State private var saveError: String?
 
     var body: some View {
         let kind = log.item?.kind ?? .film
@@ -76,6 +77,11 @@ struct RatingSheet: View {
             note = log.note ?? ""
             minutes = log.minutes.rounded()
         }
+        .alert("Couldn't save", isPresented: Binding(get: { saveError != nil }, set: { if !$0 { saveError = nil } })) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(saveError ?? "")
+        }
         .onDisappear {
             if undoRequested { onUndo?() }
         }
@@ -134,13 +140,20 @@ struct RatingSheet: View {
         }
     }
 
+    /// The rating, note and time are saved together; if that fails, the
+    /// sheet stays open with what you entered so you can try again.
     private func save() {
+        var library = Library(context: context)
+        library.autosave = false
         do {
-            let library = Library(context: context)
             try library.rate(log, rating: rating, note: note)
             if timeChanged { try library.setMinutes(minutes, for: log) }
-        } catch {}
-        dismiss()
+            try library.save()
+            dismiss()
+        } catch {
+            context.rollback()
+            saveError = error.localizedDescription
+        }
     }
 }
 

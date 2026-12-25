@@ -157,7 +157,7 @@ struct QuickLog: View {
             RatingSheet(log: target.log, onUndo: { undoFinish(target) })
         }
         .sheet(item: $askingSource) { item in
-            SourcePrompt(item: item)
+            SourcePrompt(item: item, day: day)
         }
         .sheet(item: $editing) { item in
             ItemEditor(item: item)

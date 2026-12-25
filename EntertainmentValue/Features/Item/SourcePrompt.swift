@@ -9,6 +9,8 @@ struct SourcePrompt: View {
     let item: Item
     /// From Value: that month's unlinked days take the answer too.
     var month: MonthKey?
+    /// From the Log: the day just logged, which may be an earlier one.
+    var day: Date?
 
     @Environment(\.modelContext) private var context
     @Environment(\.dismiss) private var dismiss
@@ -66,10 +68,19 @@ struct SourcePrompt: View {
         }
     }
 
-    /// The service the app guessed, if any.
+    /// The service the app guessed for that day, or for the item.
     private var guessedID: UUID? {
+        if let day, case let .service(id, true)? = item.log(on: day)?.paid { return id }
         if case let .service(id, true) = item.paid { return id }
         return nil
+    }
+
+    /// The stretch of time the answer is about.
+    private var window: DateInterval? {
+        if let month { return month.interval() }
+        guard let day, !Calendar.current.isDateInToday(day) else { return nil }
+        let start = Calendar.current.startOfDay(for: day)
+        return DateInterval(start: start, end: Calendar.current.date(byAdding: .day, value: 1, to: start) ?? start)
     }
 
     /// Subscriptions running now, or in the month being sorted out, the
@@ -77,8 +88,8 @@ struct SourcePrompt: View {
     private var subscriptions: [Service] {
         let running = services.filter { service in
             guard service.kind == .subscription else { return service.id == guessedID }
-            guard let month else { return service.isActive || service.id == guessedID }
-            return service.startedAt < month.end() && (service.cancelledAt.map { $0 > month.start() } ?? true)
+            guard let window else { return service.isActive || service.id == guessedID }
+            return service.startedAt < window.end && (service.cancelledAt.map { $0 > window.start } ?? true)
         }
         return running.filter { $0.id == guessedID } + running.filter { $0.id != guessedID }
     }

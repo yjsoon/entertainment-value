@@ -867,6 +867,19 @@ struct LibraryTests {
         #expect(earlier.usage?.rating == nil)
     }
 
+    @Test("A service only takes the days it was running on")
+    func setPaidSkipsDaysOutsideService() throws {
+        let hbo = Service(name: "HBO", startedAt: .distantPast)
+        hbo.cancelledAt = daysAgo(20)
+        container.mainContext.insert(hbo)
+        let show = insert(Item(kind: .tv, title: "Succession", runtimeMinutes: 60, status: .active))
+        let early = try #require(try library.addEpisodes(1, to: show, on: daysAgo(30)))
+        let late = try #require(try library.addEpisodes(1, to: show, on: daysAgo(2)))
+        try library.setPaid(.service(hbo.id), for: show, filling: MonthKey(early.date).interval())
+        #expect(early.paid == .service(hbo.id, guessed: false))
+        #expect(late.paid == .unknown)
+    }
+
     // MARK: Services
 
     @Test("A new item takes the service last used for its medium")

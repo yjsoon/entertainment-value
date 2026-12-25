@@ -194,7 +194,10 @@ struct ValueView: View {
         }
         // Marked bought with no price yet, so its hours still show somewhere.
         let priced = Set(purchases.map(\.itemID))
-        let unpriced = items.filter { $0.bought && !priced.contains($0.id) && usedItemIDs.contains($0.id) }
+        let boughtThisMonth = Set(logs.filter { $0.bought && interval.contains($0.date) }.compactMap { $0.item?.id })
+        let unpriced = items.filter {
+            !priced.contains($0.id) && ($0.bought && usedItemIDs.contains($0.id) || boughtThisMonth.contains($0.id))
+        }
         if !lines.isEmpty || !unpriced.isEmpty {
             VStack(alignment: .leading, spacing: 6) {
                 ForEach(lines, id: \.0.id) { purchase, item in
