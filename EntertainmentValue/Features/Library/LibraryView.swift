@@ -1,14 +1,8 @@
 import SwiftData
 import SwiftUI
 
-/// Everything you've added, as a shelf of covers, and the log of every day.
+/// Everything you've added, as a shelf of covers.
 struct LibraryView: View {
-    enum Mode: String, CaseIterable, Identifiable {
-        case shelf = "Shelf"
-        case log = "Log"
-        var id: String { rawValue }
-    }
-
     enum Filter: String, CaseIterable, Identifiable {
         case all = "All"
         case active = "In progress"
@@ -30,7 +24,6 @@ struct LibraryView: View {
 
     var onAdd: () -> Void = {}
 
-    @State private var mode = Mode.shelf
     @State private var filter = Filter.all
     @State private var searchText = ""
     @State private var searching = false
@@ -43,14 +36,9 @@ struct LibraryView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
                 header
-                switch mode {
-                case .shelf:
-                    if searching { searchField }
-                    filterChips
-                    grid
-                case .log:
-                    LogView(style: .embedded)
-                }
+                if searching { searchField }
+                filterChips
+                grid
             }
             .padding(.horizontal, 16)
             .padding(.bottom, 32)
@@ -64,43 +52,33 @@ struct LibraryView: View {
     }
 
     private var header: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            HStack {
-                Spacer()
-                if mode == .shelf {
-                    Button {
-                        withAnimation(.snappy) {
-                            searching.toggle()
-                            if !searching { searchText = "" }
-                        }
-                        searchFocused = searching
-                    } label: {
-                        Image(systemName: searching ? "xmark" : "magnifyingglass")
-                            .font(.system(size: 17, weight: .semibold))
-                            .frame(width: 44, height: 44)
-                    }
-                    .accessibilityLabel(searching ? "Stop searching" : "Search your library")
+        HStack(alignment: .center, spacing: 4) {
+            Text("Library")
+                .font(.largeTitle.weight(.heavy))
+            Spacer()
+            Button {
+                withAnimation(.snappy) {
+                    searching.toggle()
+                    if !searching { searchText = "" }
                 }
-                Button(action: onAdd) {
-                    Image(systemName: "plus")
-                        .font(.system(size: 18, weight: .bold))
-                        .foregroundStyle(Theme.paper)
-                        .frame(width: 40, height: 40)
-                        .background(Theme.ink, in: Circle())
-                }
-                .accessibilityLabel("Add something")
+                searchFocused = searching
+            } label: {
+                Image(systemName: searching ? "xmark" : "magnifyingglass")
+                    .font(.system(size: 17, weight: .semibold))
+                    .frame(width: 44, height: 44)
             }
-            .foregroundStyle(Theme.ink)
-            HStack(alignment: .lastTextBaseline) {
-                Text("Library")
-                    .font(Theme.display(40, weight: .heavy))
-                Spacer()
-                Segmented(options: Mode.allCases.map { ($0, $0.rawValue) }, selection: $mode)
-                    .frame(width: 150)
-                    .padding(.bottom, 6)
-                    .accessibilityIdentifier("libraryMode")
+            .accessibilityLabel(searching ? "Stop searching" : "Search your library")
+            Button(action: onAdd) {
+                Image(systemName: "plus")
+                    .font(.system(size: 18, weight: .bold))
+                    .foregroundStyle(Theme.paper)
+                    .frame(width: 40, height: 40)
+                    .background(Theme.ink, in: Circle())
+                    .frame(width: 44, height: 44)
             }
+            .accessibilityLabel("Add something")
         }
+        .foregroundStyle(Theme.ink)
         .padding(.top, 8)
         .padding(.horizontal, 4)
     }
@@ -109,7 +87,7 @@ struct LibraryView: View {
         HStack(spacing: 8) {
             Image(systemName: "magnifyingglass").foregroundStyle(Theme.muted)
             TextField("Search your library", text: $searchText)
-                .font(Theme.body)
+                .font(.body)
                 .focused($searchFocused)
                 .submitLabel(.search)
         }
@@ -128,7 +106,7 @@ struct LibraryView: View {
                         filter = option
                     } label: {
                         Text(option.rawValue)
-                            .font(Theme.text(13, weight: selected ? .semibold : .regular))
+                            .font(.footnote.weight(selected ? .semibold : .regular))
                             .foregroundStyle(selected ? Theme.paper : Theme.ink)
                             .padding(.horizontal, 12)
                             .padding(.vertical, 6).frame(minHeight: 34)
@@ -170,7 +148,7 @@ struct LibraryView: View {
         let shown = filteredItems
         if shown.isEmpty {
             Text(items.isEmpty ? "Your library is empty. Tap + to add something." : "Nothing here.")
-                .font(Theme.body)
+                .font(.body)
                 .foregroundStyle(Theme.muted)
                 .padding(.top, 32)
                 .frame(maxWidth: .infinity)
@@ -193,8 +171,8 @@ struct LibraryView: View {
     }
 }
 
-/// A cover with its title in a fixed two-line slot, so one-line and
-/// two-line titles line up across the row.
+/// A cover with its title and caption on one line each, so every tile is
+/// the same height.
 private struct ShelfTile: View {
     let item: Item
 
@@ -206,7 +184,7 @@ private struct ShelfTile: View {
                 .overlay(alignment: .bottomTrailing) {
                     if let rating = latestRating {
                         Text(rating.formatted(.number.precision(.fractionLength(0...1))))
-                            .font(Theme.text(12, weight: .bold))
+                            .font(.caption.weight(.bold))
                             .foregroundStyle(Theme.ink)
                             .padding(.horizontal, 6)
                             .padding(.vertical, 2)
@@ -216,11 +194,10 @@ private struct ShelfTile: View {
                 }
             VStack(alignment: .leading, spacing: 1) {
                 Text(item.title)
-                    .font(Theme.text(14, weight: .semibold))
-                    .lineLimit(2, reservesSpace: true)
-                    .multilineTextAlignment(.leading)
+                    .font(.subheadline.weight(.semibold))
+                    .lineLimit(1)
                 Text(caption)
-                    .font(Theme.caption)
+                    .font(.caption)
                     .foregroundStyle(Theme.muted)
                     .lineLimit(1)
             }

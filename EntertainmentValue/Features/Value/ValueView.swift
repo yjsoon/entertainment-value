@@ -58,7 +58,7 @@ struct ValueView: View {
                 boughtLines(summary)
                 if summary.freeMinutes > 0 {
                     Text("Free this month: \(summary.freeMinutes.hoursLabel) from the library, loans and gifts.")
-                        .font(Theme.footnote)
+                        .font(.footnote)
                         .foregroundStyle(Theme.muted)
                         .padding(.horizontal, 4)
                 }
@@ -84,7 +84,7 @@ struct ValueView: View {
                     }
                     .accessibilityLabel("Previous month")
                     Text(month.title(includeYear: month.year != MonthKey(.now).year))
-                        .font(Theme.text(15, weight: .medium))
+                        .font(.subheadline.weight(.medium))
                         .contentTransition(.numericText())
                     Button { month = month.next } label: {
                         Image(systemName: "chevron.right")
@@ -99,7 +99,7 @@ struct ValueView: View {
                 .padding(.leading, -16)
                 .padding(.vertical, -8)
                 Text("Value")
-                    .font(Theme.display(40, weight: .heavy))
+                    .font(.largeTitle.weight(.heavy))
             }
             Spacer()
             Button {
@@ -121,15 +121,15 @@ struct ValueView: View {
     private var emptyState: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text("Add the services you pay for")
-                .font(Theme.display(22, weight: .bold))
+                .font(.title2.weight(.bold))
             Text("Netflix, Spotify, Kindle, Game Pass. Each thing you log is linked to a service on its own, so you'll see what each one costs per hour you use it.")
-                .font(Theme.body)
+                .font(.body)
                 .foregroundStyle(Theme.muted)
             Button {
                 editing = .new
             } label: {
                 Text("Add a service")
-                    .font(Theme.text(16, weight: .semibold))
+                    .font(.callout.weight(.semibold))
                     .foregroundStyle(Theme.paper)
                     .padding(.horizontal, 18)
                     .padding(.vertical, 6).frame(minHeight: 44)
@@ -159,13 +159,13 @@ struct ValueView: View {
                         Spacer(minLength: 8)
                         if let perHour = ValueMath.lifetimeCostPerHour(homeAmount: purchase.homeAmount, lifetimeMinutes: item.totalMinutes) {
                             Text("\(perHour.money())/h")
-                                .font(Theme.text(14, weight: .bold))
+                                .font(.subheadline.weight(.bold))
                                 .monospacedDigit()
                         }
                     }
                 }
             }
-            .font(Theme.text(14))
+            .font(.subheadline)
             .padding(.horizontal, 4)
             .padding(.top, 4)
         }
@@ -185,9 +185,9 @@ struct ValueView: View {
                         editing = .edit(service)
                     } label: {
                         HStack {
-                            Text(service.name).font(Theme.text(16, weight: .semibold))
+                            Text(service.name).font(.callout.weight(.semibold))
                             Spacer()
-                            Text(statusText(service)).font(Theme.footnote).foregroundStyle(Theme.muted)
+                            Text(statusText(service)).font(.footnote).foregroundStyle(Theme.muted)
                         }
                         .frame(minHeight: 44)
                         .contentShape(Rectangle())
@@ -234,21 +234,24 @@ nonisolated enum ValueRanking {
 private struct HeroCard: View {
     let summary: MonthSummary
     let services: [UUID: Service]
+    /// The headline figure stays bigger than any text style, and still
+    /// scales with Dynamic Type.
+    @ScaledMetric(relativeTo: .largeTitle) private var figureSize: CGFloat = 46
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             if let perHour = summary.subscriptionCostPerHour {
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
                     Text((summary.subscriptionsMostlyEstimated ? "~" : "") + perHour.money())
-                        .font(Theme.display(46, weight: .heavy))
+                        .font(.system(size: figureSize, weight: .heavy, design: .rounded))
                         .contentTransition(.numericText())
                     Text("an hour")
-                        .font(Theme.text(17, weight: .medium))
+                        .font(.body.weight(.medium))
                         .foregroundStyle(Theme.onInkMuted)
                 }
             } else {
                 Text(summary.subscriptionSpend > 0 ? "Nothing used yet" : "Nothing spent yet")
-                    .font(Theme.display(30, weight: .heavy))
+                    .font(.title.weight(.heavy))
             }
             if summary.subscriptionSpend > 0 {
                 SplitBar(segments: segments)
@@ -259,11 +262,11 @@ private struct HeroCard: View {
                 Spacer()
                 Text(summary.subscriptionMinutes.hoursLabel)
             }
-            .font(Theme.text(14))
+            .font(.subheadline)
             .foregroundStyle(Theme.onInkMuted)
             if let enjoyed = summary.subscriptionCostPerEnjoyedHour {
                 Text("\(enjoyed.money()) per enjoyed hour, weighting by your ratings")
-                    .font(Theme.footnote)
+                    .font(.footnote)
                     .foregroundStyle(Theme.onInkMuted)
             }
         }
@@ -326,39 +329,39 @@ struct ServiceCard: View {
         let tint = service.primaryKind?.color ?? Theme.muted
         HStack(spacing: 12) {
             Text(String(service.name.prefix(1)).uppercased())
-                .font(Theme.text(17, weight: .heavy))
+                .font(.body.weight(.heavy))
                 .foregroundStyle(value.isIdle ? Theme.muted : tint)
                 .frame(width: 40, height: 40)
                 .background((value.isIdle ? Theme.idle : tint).opacity(0.18), in: Circle())
             VStack(alignment: .leading, spacing: 1) {
                 Text(service.name)
-                    .font(Theme.text(16, weight: .semibold))
+                    .font(.callout.weight(.semibold))
                     .foregroundStyle(value.isIdle ? Theme.muted : Theme.ink)
                     .lineLimit(1)
                 Text(detail)
-                    .font(Theme.footnote)
+                    .font(.footnote)
                     .foregroundStyle(Theme.muted)
                     .lineLimit(1)
             }
             Spacer(minLength: 8)
             if value.isIdle {
                 Text("Idle")
-                    .font(Theme.text(13, weight: .bold))
+                    .font(.footnote.weight(.bold))
                     .foregroundStyle(Theme.muted)
                     .padding(.horizontal, 10)
                     .padding(.vertical, 6)
                     .background(Theme.idle.opacity(0.25), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
             } else if value.charge <= 0 {
                 Text(noChargeLabel)
-                    .font(Theme.text(13, weight: .bold))
+                    .font(.footnote.weight(.bold))
                     .foregroundStyle(Theme.muted)
             } else if let perHour = value.costPerHour {
                 VStack(alignment: .trailing, spacing: 0) {
                     Text((value.isMostlyEstimated ? "~" : "") + perHour.money())
-                        .font(Theme.text(19, weight: .heavy))
+                        .font(.title3.weight(.heavy))
                         .monospacedDigit()
                     Text("an hour")
-                        .font(Theme.caption)
+                        .font(.caption)
                         .foregroundStyle(Theme.muted)
                 }
             }

@@ -3,7 +3,7 @@ import SwiftUI
 
 /// Shown after finishing something. Both the rating and the note are
 /// optional; swiping the sheet away saves nothing and loses nothing. When it
-/// is opened from a finished day on Today, it also offers to undo the finish.
+/// is opened from a finished day, it also offers to undo the finish.
 struct RatingSheet: View {
     let log: Log
     var onUndo: (() -> Void)?
@@ -20,10 +20,10 @@ struct RatingSheet: View {
         VStack(spacing: 18) {
             VStack(spacing: 4) {
                 Text(log.kind == .finished ? "Finished." : "How was it?")
-                    .font(Theme.display(28, weight: .heavy))
+                    .font(.title.weight(.heavy))
                 if let summary = finishSummary {
                     Text(summary)
-                        .font(Theme.subheadline)
+                        .font(.subheadline)
                         .foregroundStyle(Theme.muted)
                 }
             }
@@ -31,7 +31,7 @@ struct RatingSheet: View {
                 .accessibilityIdentifier("ratingDial")
                 .frame(height: 150)
             TextField("One sentence for future you?", text: $note, axis: .vertical)
-                .font(Theme.body)
+                .font(.body)
                 .accessibilityIdentifier("noteField")
                 .lineLimit(1...3)
                 .textFieldStyle(.plain)
@@ -59,7 +59,7 @@ struct RatingSheet: View {
                     .disabled(rating == nil && note.trimmingCharacters(in: .whitespaces).isEmpty
                         && log.rating == nil && log.note == nil)
             }
-            .font(Theme.text(16, weight: .semibold))
+            .font(.callout.weight(.semibold))
         }
         .padding(20)
         }
@@ -114,10 +114,10 @@ struct RatingDial: View {
                     .animation(.spring(duration: 0.25, bounce: 0.4), value: fraction)
                 VStack(spacing: 0) {
                     Text(rating.map { $0.formatted(.number.precision(.fractionLength(1))) } ?? "Rate")
-                        .font(Theme.display(34, weight: .heavy))
+                        .font(.largeTitle.weight(.heavy))
                         .contentTransition(.numericText())
                     Text(rating == nil ? "drag along the arc" : "out of 5")
-                        .font(Theme.caption)
+                        .font(.caption)
                         .foregroundStyle(Theme.muted)
                 }
                 .position(x: geometry.centre.x, y: geometry.centre.y - geometry.radius * 0.35)

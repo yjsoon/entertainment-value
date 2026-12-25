@@ -1,6 +1,6 @@
 import Foundation
 
-/// How a book or comic counts progress on the Today check-in.
+/// How a book or comic counts progress when you log it.
 nonisolated enum ProgressMode: String, CaseIterable, Codable, Sendable, Identifiable {
     /// Just "read today", no position.
     case read
@@ -101,6 +101,36 @@ nonisolated enum LogDetail {
         if kind == .game, measured, logKind != .finished { parts.append(minutes.hoursLabel) }
         if logKind == .finished { parts.append("finished") }
         return parts.isEmpty ? nil : parts.joined(separator: ", ")
+    }
+
+    /// The few words under a cover in the log: "×2", "→ 43%", "played".
+    static func short(
+        kind: MediaKind,
+        logKind: LogKind,
+        count: Int,
+        percent: Double?,
+        page: Int?,
+        minutes: Double,
+        measured: Bool,
+        prefersPages: Bool = false
+    ) -> String {
+        if logKind == .finished {
+            if kind == .film { return "watched" }
+            return kind.isEpisodic && count > 0 ? "\u{00D7}\(count), finished" : "finished"
+        }
+        switch kind {
+        case .tv, .podcast:
+            return "\u{00D7}\(count)"
+        case .book, .comic:
+            if prefersPages, let page { return "\u{2192} p. \(page)" }
+            if let percent { return "\u{2192} \(Self.percent(percent))" }
+            if let page { return "\u{2192} p. \(page)" }
+            return "read"
+        case .game:
+            return measured ? "played \(minutes.hoursLabel)" : "played"
+        case .film:
+            return "watched some"
+        }
     }
 
     static func percent(_ value: Double) -> String {

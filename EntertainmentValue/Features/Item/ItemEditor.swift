@@ -50,7 +50,7 @@ struct ItemEditor: View {
                 statusCard
                 historyCard
                 Button("Remove from library", role: .destructive) { confirmingDelete = true }
-                    .font(Theme.text(15, weight: .semibold))
+                    .font(.subheadline.weight(.semibold))
                     .foregroundStyle(Theme.danger)
                     .frame(maxWidth: .infinity, minHeight: 44)
                     .accessibilityIdentifier("removeItem")
@@ -111,16 +111,16 @@ struct ItemEditor: View {
     private var topBar: some View {
         HStack {
             Button("Cancel") { dismiss() }
-                .font(Theme.text(16))
+                .font(.callout)
                 .foregroundStyle(Theme.muted)
                 .frame(minHeight: 44)
             Spacer()
             Text("Edit")
-                .font(Theme.text(16, weight: .bold))
+                .font(.callout.weight(.bold))
             Spacer()
             Button(action: requestSave) {
                 Text("Save")
-                    .font(Theme.text(16, weight: .semibold))
+                    .font(.callout.weight(.semibold))
                     .foregroundStyle(Theme.paper)
                     .padding(.horizontal, 16)
                     .padding(.vertical, 6).frame(minHeight: 40)
@@ -139,16 +139,16 @@ struct ItemEditor: View {
                 .frame(width: 72, height: 104)
             VStack(alignment: .leading, spacing: 6) {
                 Text("Title")
-                    .font(Theme.text(12, weight: .semibold))
+                    .font(.caption.weight(.semibold))
                     .foregroundStyle(Theme.muted)
                 TextField("Title", text: $title)
-                    .font(Theme.text(18, weight: .semibold))
+                    .font(.body.weight(.semibold))
                     .padding(.horizontal, 12)
                     .padding(.vertical, 6).frame(minHeight: 44)
                     .background(Theme.raised, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                     .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(Theme.line, lineWidth: 1.5))
                 Text(byline)
-                    .font(Theme.text(14))
+                    .font(.subheadline)
                     .foregroundStyle(Theme.muted)
                     .lineLimit(1)
             }
@@ -171,31 +171,31 @@ struct ItemEditor: View {
                     Text("Now at")
                     Spacer()
                     Text(LogDetail.percent(percent))
-                        .font(Theme.display(22, weight: .heavy))
+                        .font(.title2.weight(.heavy))
                 }
-                .font(Theme.text(15))
+                .font(.subheadline)
                 ProgressBar(fraction: percent / 100, colour: item.kind.color)
             case .pages:
                 HStack {
                     Text("Now on")
                     Spacer()
                     Text(item.currentPage.map { "Page \($0)" } ?? "Not started")
-                        .font(Theme.text(17, weight: .bold))
+                        .font(.body.weight(.bold))
                 }
-                .font(Theme.text(15))
+                .font(.subheadline)
             case .read:
                 Text("Each day you read is one tap, with no position to keep track of.")
-                    .font(Theme.text(14))
+                    .font(.subheadline)
                     .foregroundStyle(Theme.muted)
             }
             HStack {
                 Text("Pages in the book")
-                    .font(Theme.text(15))
+                    .font(.subheadline)
                 Spacer()
                 TextField("Unknown", text: $pageCountText)
                     .keyboardType(.numberPad)
                     .multilineTextAlignment(.trailing)
-                    .font(Theme.text(15, weight: .semibold))
+                    .font(.subheadline.weight(.semibold))
                     .frame(maxWidth: 100)
             }
             .frame(minHeight: 32)
@@ -207,9 +207,9 @@ struct ItemEditor: View {
             HStack {
                 TextField("Minutes", text: $lengthText)
                     .keyboardType(.numberPad)
-                    .font(Theme.text(17, weight: .semibold))
+                    .font(.body.weight(.semibold))
                 Text("minutes")
-                    .font(Theme.text(15))
+                    .font(.subheadline)
                     .foregroundStyle(Theme.muted)
             }
             .frame(minHeight: 32)
@@ -234,16 +234,16 @@ struct ItemEditor: View {
                 if let purchase = shownPurchase {
                     HStack {
                         Text(boughtLine(purchase))
-                            .font(Theme.text(14))
+                            .font(.subheadline)
                             .foregroundStyle(Theme.muted)
                         Spacer()
                         Button("Change") { editingPurchase = true }
-                            .font(Theme.text(14, weight: .semibold))
+                            .font(.subheadline.weight(.semibold))
                             .frame(minWidth: 44, minHeight: 44)
                     }
                 } else {
                     Button("Add the price") { editingPurchase = true }
-                        .font(Theme.text(14, weight: .semibold))
+                        .font(.subheadline.weight(.semibold))
                         .frame(minHeight: 44)
                 }
             }
@@ -270,7 +270,7 @@ struct ItemEditor: View {
         return Card(title: "History", trailing: historySummary(logs)) {
             if logs.isEmpty {
                 Text("Nothing logged yet.")
-                    .font(Theme.text(15))
+                    .font(.subheadline)
                     .foregroundStyle(Theme.muted)
             }
             VStack(spacing: 0) {
@@ -279,13 +279,13 @@ struct ItemEditor: View {
                         Button { ratingTarget = log } label: {
                             HStack(spacing: 8) {
                                 Text(log.backdated ? "Before you started logging" : dayLabel(log.date))
-                                    .font(Theme.text(15))
+                                    .font(.subheadline)
                                 Spacer()
                                 if let rating = log.rating {
                                     Text(Stars.text(rating)).foregroundStyle(item.kind.color)
                                 }
                                 Text(detail(log))
-                                    .font(Theme.text(15))
+                                    .font(.subheadline)
                                     .foregroundStyle(Theme.muted)
                             }
                             .contentShape(Rectangle())
@@ -338,7 +338,7 @@ struct ItemEditor: View {
     private func chip(_ title: String, selected: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Text(title)
-                .font(Theme.text(14, weight: selected ? .semibold : .regular))
+                .font(.subheadline.weight(selected ? .semibold : .regular))
                 .foregroundStyle(Theme.ink)
                 .padding(.horizontal, 12)
                 .padding(.vertical, 6).frame(minHeight: 44)
@@ -504,11 +504,11 @@ private struct Card<Content: View>: View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .firstTextBaseline) {
                 Text(title)
-                    .font(Theme.text(14, weight: .bold))
+                    .font(.subheadline.weight(.bold))
                 Spacer()
                 if let trailing {
                     Text(trailing)
-                        .font(Theme.text(13))
+                        .font(.footnote)
                         .foregroundStyle(Theme.muted)
                 }
             }
@@ -536,7 +536,7 @@ struct Segmented<Value: Hashable>: View {
                     selection = value
                 } label: {
                     Text(label)
-                        .font(Theme.text(14, weight: selected ? .bold : .medium))
+                        .font(.subheadline.weight(selected ? .bold : .medium))
                         .foregroundStyle(selected ? onTint : Theme.muted)
                         .lineLimit(1)
                         .minimumScaleFactor(0.8)

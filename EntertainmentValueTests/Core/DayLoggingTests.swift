@@ -48,6 +48,33 @@ struct DayLoggingTests {
         #expect(text(.film, .finished) == "finished")
     }
 
+    @Test("A day in the log gets a few words under its cover")
+    func shortNotes() {
+        func note(
+            _ kind: MediaKind, _ logKind: LogKind, count: Int = 1, percent: Double? = nil,
+            page: Int? = nil, minutes: Double = 60, measured: Bool = false, prefersPages: Bool = false
+        ) -> String {
+            LogDetail.short(
+                kind: kind, logKind: logKind, count: count, percent: percent,
+                page: page, minutes: minutes, measured: measured, prefersPages: prefersPages
+            )
+        }
+        #expect(note(.tv, .episode, count: 2) == "\u{00D7}2")
+        #expect(note(.podcast, .finished, count: 3) == "\u{00D7}3, finished")
+        #expect(note(.tv, .finished, count: 0) == "finished")
+        #expect(note(.book, .progress, percent: 43.4) == "\u{2192} 43%")
+        #expect(note(.comic, .progress, page: 120) == "\u{2192} p. 120")
+        // A book counted in pages stores both; it reads as the page.
+        #expect(note(.book, .progress, percent: 40, page: 120, prefersPages: true) == "\u{2192} p. 120")
+        #expect(note(.book, .progress, percent: 40, page: 120) == "\u{2192} 40%")
+        #expect(note(.book, .progress) == "read")
+        #expect(note(.book, .finished, percent: 100) == "finished")
+        #expect(note(.game, .session) == "played")
+        #expect(note(.game, .session, minutes: 120, measured: true) == "played 2h")
+        #expect(note(.film, .finished) == "watched")
+        #expect(note(.film, .session, minutes: 45) == "watched some")
+    }
+
     @Test("Durations read like a clock")
     func hours() {
         #expect(45.0.hoursLabel == "45 min")
