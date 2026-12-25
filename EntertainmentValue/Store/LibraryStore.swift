@@ -71,38 +71,13 @@ final class LibraryStore {
         if let url {
             try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
         }
-        do {
-            return try openLatest(url: url)
-        } catch let openError {
-            // Libraries written before versioning have no version token, so a
-            // staged plan cannot start. Open them as V1 first, then migrate.
-            guard let url, FileManager.default.fileExists(atPath: url.path) else { throw openError }
-            do {
-                try stampUnversionedStore(at: url)
-                return try openLatest(url: url)
-            } catch {
-                throw openError
-            }
-        }
-    }
-
-    private static func openLatest(url: URL?) throws -> ModelContainer {
-        try ModelContainer(
+        // A library saved before versioning has no version stamp; the plan
+        // still recognises it as V1 by its shape and migrates it.
+        return try ModelContainer(
             for: LibrarySchema.latest,
             migrationPlan: LibraryMigrationPlan.self,
             configurations: configuration(schema: LibrarySchema.latest, url: url)
         )
-    }
-
-    /// Writes the V1 version token onto an unversioned store that matches
-    /// the models shipped before versioning.
-    private static func stampUnversionedStore(at url: URL) throws {
-        let schema = Schema(versionedSchema: SchemaV1.self)
-        let container = try ModelContainer(
-            for: schema,
-            configurations: configuration(schema: schema, url: url)
-        )
-        try container.mainContext.save()
     }
 
     private static func configuration(schema: Schema, url: URL?) -> ModelConfiguration {
