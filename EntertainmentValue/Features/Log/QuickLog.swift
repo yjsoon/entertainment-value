@@ -127,10 +127,10 @@ struct QuickLog: View {
                             ForEach(items) { item in cover(item, log: logs[item.id]) }
                         }
                         .padding(.vertical, 8)
-                        .padding(.horizontal, 20)
+                        .padding(.horizontal, 16)
                     }
                     .scrollClipDisabled()
-                    .padding(.horizontal, -20)
+                    .padding(.horizontal, -16)
                 case .grid:
                     LazyVGrid(
                         columns: Array(repeating: GridItem(.flexible(), spacing: 12, alignment: .top), count: 4),

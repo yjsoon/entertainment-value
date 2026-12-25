@@ -1,3 +1,4 @@
+import SwiftData
 import SwiftUI
 
 /// Opened by holding a cover: set how many episodes or how far through,
@@ -9,11 +10,23 @@ struct HoldSheet: View {
     let act: (QuickAction) -> Void
 
     @Environment(\.dismiss) private var dismiss
+    @Query private var dayLogs: [Log]
     @State private var draft = ""
     @State private var confirmingRemove = false
     @FocusState private var fieldFocused: Bool
 
-    private var log: Log? { item.log(on: day) }
+    init(item: Item, day: Date, errorMessage: Binding<String?>, act: @escaping (QuickAction) -> Void) {
+        self.item = item
+        self.day = day
+        _errorMessage = errorMessage
+        self.act = act
+        let calendar = Calendar.current
+        let start = calendar.startOfDay(for: day)
+        let end = calendar.date(byAdding: .day, value: 1, to: start) ?? start.addingTimeInterval(86_400)
+        _dayLogs = Query(filter: #Predicate<Log> { $0.date >= start && $0.date < end && $0.backdated == false }, sort: \Log.date)
+    }
+
+    private var log: Log? { dayLogs.last { $0.item?.id == item.id } }
     private var colour: Color { item.kind.color }
     private var isToday: Bool { Calendar.current.isDateInToday(day) }
     private var dayName: String {
