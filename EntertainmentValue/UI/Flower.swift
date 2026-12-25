@@ -79,3 +79,16 @@ struct FlowerView: View {
         .frame(width: 220)
         .padding()
 }
+
+/// The petals for a set of logs. A log with no minutes, such as a finish
+/// with no time of its own, still earns a sliver of petal.
+enum MonthFlower {
+    static func shares(_ logs: some Sequence<Log>) -> [MediaKind: Double] {
+        var minutes: [MediaKind: Double] = [:]
+        for log in logs {
+            guard let kind = log.item?.kind else { continue }
+            minutes[kind, default: 0] += max(log.minutes, 5)
+        }
+        return ValueMath.flowerShares(minutes)
+    }
+}

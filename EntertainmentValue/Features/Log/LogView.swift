@@ -122,6 +122,7 @@ struct LogMonth: View {
     @State private var checkInDay: CheckInDay?
     /// True while the cover row has a sheet or alert open.
     @State private var rowPresenting = false
+    @State private var recapMonth: MonthKey?
 
     init(
         month: MonthKey,
@@ -143,7 +144,7 @@ struct LogMonth: View {
     /// Anything open here holds the day still, including the fill-in sheet
     /// and everything opened from inside it.
     private var isPresenting: Bool {
-        rowPresenting || editing != nil || checkInDay != nil
+        rowPresenting || editing != nil || checkInDay != nil || recapMonth != nil
     }
 
     /// Every day in the month up to today, newest first.
@@ -169,7 +170,16 @@ struct LogMonth: View {
         let byDay = logsByDay
         let days = self.days
         VStack(alignment: .leading, spacing: 18) {
-            MonthCard(month: month, days: days.reversed(), logsByDay: byDay)
+            if month == MonthKey(today), MonthRecap.promptsLastMonth(today: today) {
+                RecapPrompt(month: month.previous) { recapMonth = month.previous }
+            }
+            Button { recapMonth = month } label: {
+                MonthCard(month: month, days: days.reversed(), logsByDay: byDay)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("\(month.title()), \(byDay.count) of \(days.count) days logged")
+            .accessibilityHint("Opens the month's recap")
+            .accessibilityIdentifier("monthCard")
             if month == MonthKey(today) {
                 VStack(alignment: .leading, spacing: 2) {
                     QuickLog(day: today, onAdd: onAdd) { rowPresenting = $0 }
@@ -194,6 +204,9 @@ struct LogMonth: View {
         }
         .sheet(item: $editing) { item in
             ItemEditor(item: item)
+        }
+        .sheet(item: $recapMonth) { month in
+            RecapView(month: month)
         }
         .sheet(item: $checkInDay) { target in
             BackfillSheet(day: target.date)
@@ -242,6 +255,54 @@ struct LogSection: Identifiable {
     }
 }
 
+/// "Your November": a way into last month's recap for the first week of a
+/// new one, shown only when that month had anything logged.
+private struct RecapPrompt: View {
+    let month: MonthKey
+    let onOpen: () -> Void
+
+    @Query private var logs: [Log]
+
+    init(month: MonthKey, onOpen: @escaping () -> Void) {
+        self.month = month
+        self.onOpen = onOpen
+        let start = month.start()
+        let end = month.end()
+        var descriptor = FetchDescriptor<Log>(predicate: #Predicate<Log> { $0.date >= start && $0.date < end && $0.backdated == false })
+        descriptor.fetchLimit = 1
+        _logs = Query(descriptor)
+    }
+
+    var body: some View {
+        if !logs.isEmpty {
+            Button(action: onOpen) {
+                HStack(spacing: 12) {
+                    Image(systemName: "sparkles")
+                        .font(.title3.weight(.bold))
+                        .accessibilityHidden(true)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Your \(month.title(includeYear: month.year != MonthKey(.now).year))")
+                            .font(.body.weight(.bold))
+                        Text("See how the month went")
+                            .font(.subheadline)
+                            .foregroundStyle(Theme.onInkMuted)
+                    }
+                    Spacer(minLength: 0)
+                    Image(systemName: "chevron.right")
+                        .font(.subheadline.weight(.bold))
+                        .accessibilityHidden(true)
+                }
+                .foregroundStyle(Theme.onInk)
+                .padding(14)
+                .background(Theme.ink, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("recapPrompt")
+        }
+    }
+}
+
 /// "October so far · 14 of 21 days", the month's flower, and a strip of days.
 private struct MonthCard: View {
     let month: MonthKey
@@ -257,9 +318,10 @@ private struct MonthCard: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(isCurrent ? "\(month.title(includeYear: false)) so far" : month.title())
                         .font(.subheadline.weight(.semibold))
-                    Text("\(logged) of \(days.count) days")
+                    Text("\(logged) of \(days.count) days \u{00B7} \(Text("Recap \u{203A}").fontWeight(.semibold).foregroundStyle(Theme.ink))")
                         .font(.footnote)
                         .foregroundStyle(Theme.muted)
+                        .accessibilityLabel("\(logged) of \(days.count) days")
                 }
                 Spacer()
                 FlowerView(shares: shares)
@@ -273,13 +335,7 @@ private struct MonthCard: View {
     }
 
     private var shares: [MediaKind: Double] {
-        var minutes: [MediaKind: Double] = [:]
-        for log in logsByDay.values.joined() {
-            guard let kind = log.item?.kind else { continue }
-            // A day with no minutes still earns a sliver of petal.
-            minutes[kind, default: 0] += max(log.minutes, 5)
-        }
-        return ValueMath.flowerShares(minutes)
+        MonthFlower.shares(logsByDay.values.joined())
     }
 }
 
