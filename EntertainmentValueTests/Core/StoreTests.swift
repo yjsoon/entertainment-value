@@ -32,17 +32,45 @@ struct StoreTests {
             log.count = 2
             log.item = item
             container.mainContext.insert(log)
+
+            let game = SchemaV1.Item()
+            game.title = "Hades II"
+            game.kindRaw = "game"
+            container.mainContext.insert(game)
+            let session = SchemaV1.Log()
+            session.item = game
+            container.mainContext.insert(session)
+            let purchase = SchemaV1.Purchase()
+            purchase.itemID = game.id
+            container.mainContext.insert(purchase)
+
+            let book = SchemaV1.Item()
+            book.title = "Piranesi"
+            book.kindRaw = "book"
+            book.freeReasonRaw = "library"
+            container.mainContext.insert(book)
+            let read = SchemaV1.Log()
+            read.item = book
+            read.freeReasonRaw = "library"
+            container.mainContext.insert(read)
             try container.mainContext.save()
         }
 
         let container = try LibraryStore.makeContainer(url: url)
         let items = try container.mainContext.fetch(FetchDescriptor<Item>())
-        #expect(items.map(\.title) == ["Andor"])
-        let log = try #require(items.first?.logs?.first)
+        let andor = try #require(items.first { $0.title == "Andor" })
+        let log = try #require(andor.logs?.first)
         #expect(log.count == 2)
         #expect(log.origin == .you)
-        #expect(!log.serviceChosen)
         #expect(log.paid == .unknown)
+
+        // Purchases and free reasons could only have come from you.
+        let game = try #require(items.first { $0.title == "Hades II" })
+        #expect(game.paid == .bought(guessed: false))
+        #expect(game.logs?.first?.paid == .bought(guessed: false))
+        let book = try #require(items.first { $0.title == "Piranesi" })
+        #expect(book.paid == .free(.library, guessed: false))
+        #expect(book.logs?.first?.paid == .free(.library, guessed: false))
     }
 
     @Test("Starting fresh sets the old files aside instead of deleting them")

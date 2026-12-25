@@ -647,6 +647,117 @@ struct LibraryTests {
         #expect(film.id != first.id)
     }
 
+    @Test("Sending a log again keeps a rating added in the app and leaves the item alone")
+    func resendKeepsRatingAndStatus() throws {
+        let film = insert(Item(kind: .film, title: "Heat", runtimeMinutes: 170))
+        let id = UUID()
+        let entry = LogEntry(id: id, day: daysAgo(2), kind: .finished)
+        let log = try library.record(entry, for: film, paid: .unknown, by: .agent)
+        try library.rate(log, rating: 4, note: "Great")
+        try library.start(film)
+        try library.record(entry, for: film, paid: .unknown, by: .agent)
+        #expect(log.rating == 4)
+        #expect(log.note == "Great")
+        #expect(film.status == .active)
+    }
+
+    @Test("Timed reading isn't recalculated when an earlier day arrives later")
+    func measuredReadingKept() throws {
+        let book = insert(Item(kind: .book, title: "Piranesi", pageCount: 272, status: .active))
+        let finish = try library.record(LogEntry(day: daysAgo(1), kind: .finished, minutes: 140, durationSource: .measured), for: book, paid: .unknown, by: .agent)
+        try library.record(LogEntry(day: daysAgo(4), kind: .progress, percent: 38), for: book, paid: .unknown, by: .agent)
+        #expect(finish.minutes == 140)
+    }
+
+    @Test("Running the same reading days twice changes nothing")
+    func readingRerun() throws {
+        let book = insert(Item(kind: .book, title: "Dune", pageCount: 300, status: .active))
+        let entries = [
+            LogEntry(day: daysAgo(3), kind: .progress, percent: 20, minutes: 30, durationSource: .estimated),
+            LogEntry(day: daysAgo(2), kind: .progress, percent: 40, minutes: 30, durationSource: .estimated),
+        ]
+        for entry in entries { try library.record(entry, for: book, paid: .unknown, by: .import) }
+        let first = book.dayLogs.map(\.minutes)
+        for entry in entries { try library.record(entry, for: book, paid: .unknown, by: .import) }
+        #expect(book.dayLogs.map(\.minutes) == first)
+        #expect(first == [30, 30])
+    }
+
+    @Test("A part-watch recorded after the finish takes its time off the finish")
+    func filmPartWatchLater() throws {
+        let film = insert(Item(kind: .film, title: "Heat", runtimeMinutes: 104))
+        let finish = try library.record(LogEntry(day: daysAgo(1), kind: .finished), for: film, paid: .unknown, by: .agent)
+        try library.record(LogEntry(day: daysAgo(3), kind: .session, minutes: 40, durationSource: .measured), for: film, paid: .unknown, by: .agent)
+        #expect(finish.minutes == 64)
+        #expect(film.totalMinutes == 104)
+    }
+
+    @Test("Moving a log by id works out the day after its old place again")
+    func moveRecalculatesOldPlace() throws {
+        let book = insert(Item(kind: .book, title: "Dune", pageCount: 400, status: .active))
+        let id = UUID()
+        try library.record(LogEntry(id: id, day: daysAgo(5), kind: .progress, percent: 40), for: book, paid: .unknown, by: .agent)
+        let middle = try library.record(LogEntry(day: daysAgo(3), kind: .progress, percent: 60), for: book, paid: .unknown, by: .agent)
+        let before = middle.minutes
+        try library.record(LogEntry(id: id, day: daysAgo(1), kind: .progress, percent: 70), for: book, paid: .unknown, by: .agent)
+        // Nothing comes before the middle day now, so it covers 0 to 60%.
+        #expect(middle.minutes > before)
+    }
+
+    @Test("An agent never brings a shelved item back")
+    func recordNeverUnshelves() throws {
+        let game = insert(Item(kind: .game, title: "Outer Wilds", status: .active))
+        try library.shelve(game)
+        try library.record(LogEntry(day: daysAgo(1), kind: .session, minutes: 60, durationSource: .measured), for: game, paid: .unknown, by: .agent)
+        #expect(game.status == .shelved)
+    }
+
+    @Test("Changing an item's service leaves days that named their own")
+    func setPaidKeepsNamedDays() throws {
+        let disney = Service(name: "Disney+", startedAt: .distantPast)
+        let netflix = Service(name: "Netflix", startedAt: .distantPast)
+        container.mainContext.insert(disney)
+        container.mainContext.insert(netflix)
+        let show = insert(Item(kind: .tv, title: "Andor", runtimeMinutes: 45, status: .active))
+        try library.setPaid(.service(disney.id), for: show)
+        let borrowed = try library.record(LogEntry(day: daysAgo(1), kind: .episode), for: show, paid: .free(.borrowed), by: .agent)
+        let tapped = try #require(try library.addEpisodes(1, to: show))
+        try library.setPaid(.service(netflix.id), for: show)
+        #expect(borrowed.paid == .free(.borrowed, guessed: false))
+        #expect(tapped.serviceID == netflix.id)
+    }
+
+    @Test("Filling in an old day doesn't pin a service that has since ended")
+    func backfillDoesNotPin() throws {
+        let calendar = Calendar.current
+        let disney = Service(name: "Disney+", startedAt: .distantPast)
+        disney.cancelledAt = daysAgo(20)
+        let netflix = Service(name: "Netflix", startedAt: daysAgo(19))
+        container.mainContext.insert(disney)
+        container.mainContext.insert(netflix)
+        let old = insert(Item(kind: .tv, title: "Old", status: .active))
+        try library.setPaid(.service(disney.id), for: old)
+        try library.addEpisodes(1, to: old, on: daysAgo(30))
+        let recent = insert(Item(kind: .tv, title: "Recent", status: .active))
+        try library.setPaid(.service(netflix.id), for: recent)
+        try library.addEpisodes(1, to: recent, on: daysAgo(2))
+
+        let show = insert(Item(kind: .tv, title: "New", status: .active))
+        let past = try #require(try library.addEpisodes(1, to: show, on: daysAgo(25)))
+        #expect(past.serviceID == disney.id)
+        #expect(show.serviceID == nil)
+        let today = try #require(try library.addEpisodes(1, to: show))
+        #expect(today.serviceID == netflix.id)
+        #expect(calendar.isDate(today.date, inSameDayAs: clock.date))
+    }
+
+    @Test("Titles with no letters or digits aren't treated as the same thing")
+    func symbolTitles() throws {
+        let first = try library.addManually(kind: .film, title: "!!!", status: .planned)
+        let second = try library.addManually(kind: .film, title: "???", status: .planned)
+        #expect(first.id != second.id)
+    }
+
     // MARK: Services
 
     @Test("A new item takes the service last used for its medium")

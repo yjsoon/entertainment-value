@@ -107,10 +107,35 @@ nonisolated enum LibrarySchema {
 
 nonisolated enum LibraryMigrationPlan: SchemaMigrationPlan {
     static var schemas: [any VersionedSchema.Type] { [SchemaV1.self, SchemaV2.self] }
-    static var stages: [MigrationStage] {
-        // Every new property has a default, so the old store moves across
-        // without custom code. Existing logs read as yours, and their
-        // service links as guessed, which most of them were.
-        [.lightweight(fromVersion: SchemaV1.self, toVersion: SchemaV2.self)]
-    }
+    static var stages: [MigrationStage] { [v1ToV2] }
+
+    /// Every new property has a default. Existing logs read as yours and
+    /// their service links as guessed, which most of them were. Free reasons
+    /// and purchases could only come from you, so those are marked as named,
+    /// and an item with a purchase and nothing else is marked bought.
+    static let v1ToV2 = MigrationStage.custom(
+        fromVersion: SchemaV1.self,
+        toVersion: SchemaV2.self,
+        willMigrate: nil,
+        didMigrate: { context in
+            let purchased = Set(try context.fetch(FetchDescriptor<EntertainmentValue.Purchase>()).map(\.itemID))
+            for item in try context.fetch(FetchDescriptor<EntertainmentValue.Item>()) {
+                if item.freeReasonRaw != nil {
+                    item.serviceChosen = true
+                } else if item.serviceID == nil, purchased.contains(item.id) {
+                    item.bought = true
+                    item.serviceChosen = true
+                }
+                for log in item.logs ?? [] {
+                    if log.freeReasonRaw != nil {
+                        log.serviceChosen = true
+                    } else if log.serviceID == nil, item.bought {
+                        log.bought = true
+                        log.serviceChosen = true
+                    }
+                }
+            }
+            try context.save()
+        }
+    )
 }
