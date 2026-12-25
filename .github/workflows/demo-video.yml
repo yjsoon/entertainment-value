@@ -98,7 +98,7 @@ jobs:
             grep -E "DEMO_" tour.log || true
             echo "--- termination log"
             xcrun simctl spawn "$UDID" log show --last 15m --style compact \
-              --predicate '(eventMessage CONTAINS[c] "whatfun" OR process == "EntertainmentValue") AND NOT (eventMessage CONTAINS "Automation type mismatch") AND NOT (eventMessage CONTAINS "hapticpattern") AND NOT (eventMessage CONTAINS "CHHapticPattern")' \
+              --predicate '(eventMessage CONTAINS[c] "entertainment-value" OR process == "EntertainmentValue") AND NOT (eventMessage CONTAINS "Automation type mismatch") AND NOT (eventMessage CONTAINS "hapticpattern") AND NOT (eventMessage CONTAINS "CHHapticPattern")' \
               2>/dev/null | grep -iE "terminat|watchdog|crash|fatal|exit|kill|signal|hang|jetsam|Fault|assert|precondition" | tail -80
           } > tour-summary.txt
           cat tour-summary.txt
