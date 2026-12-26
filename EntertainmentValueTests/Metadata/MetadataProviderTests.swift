@@ -251,6 +251,17 @@ struct MetadataProviderTests {
         let album = try #require(try await provider.search(MetadataSearchRequest(query: "Box Set", mediaType: .music)).results.first)
         let details = try await provider.details(for: album)
         #expect(details.result.durationMinutes == nil)
+
+        // Without a track count there's no telling whether tracks are missing.
+        let uncounted = """
+        {"resultCount": 2, "results": [
+          {"wrapperType": "collection", "collectionId": 1500, "collectionName": "Box Set", "artistName": "Someone"},
+          {"wrapperType": "track", "collectionId": 1500, "trackTimeMillis": 300000}
+        ]}
+        """
+        let other = AppleMusicMetadataProvider(httpClient: FixtureHTTPClient(data: Data(uncounted.utf8)))
+        let single = try #require(try await other.search(MetadataSearchRequest(query: "Box Set", mediaType: .music)).results.first)
+        #expect(try await other.details(for: single).result.durationMinutes == nil)
     }
 
     @Test("Apple Books maps Joanna Stern metadata and artwork")
