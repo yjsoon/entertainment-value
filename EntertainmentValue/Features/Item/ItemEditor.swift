@@ -20,6 +20,8 @@ struct ItemEditor: View {
     @State private var status = ItemStatus.active
     @State private var lengthText = ""
     @State private var pageCountText = ""
+    @State private var loadedLengthText = ""
+    @State private var loadedPageCountText = ""
     @State private var editingPurchase = false
     /// A price typed in this visit, saved with everything else.
     @State private var pendingPurchase: PurchaseDraft?
@@ -420,6 +422,8 @@ struct ItemEditor: View {
         status = item.status
         lengthText = item.runtimeMinutes.map(String.init) ?? ""
         pageCountText = item.pageCount.map(String.init) ?? ""
+        loadedLengthText = lengthText
+        loadedPageCountText = pageCountText
         // A service or free reason kept alongside a price wins, so saving
         // again doesn't quietly drop it.
         if let id = item.serviceID {
@@ -460,14 +464,16 @@ struct ItemEditor: View {
             try library.rename(item, to: title)
             // Unknown media read as film through `kind`; skip length rewrites
             // so rename, source and status can still be saved.
+            // Lengths are saved only when edited, so one that arrived from
+            // the catalogue while this was open isn't cleared.
             if item.hasKnownKind {
-                if item.kind.isPaged {
+                if item.kind.isPaged, pageCountText != loadedPageCountText {
                     // Lengths first, while days are still read in the old units.
                     let pages = Int(pageCountText.trimmingCharacters(in: .whitespaces)).flatMap { $0 > 0 ? $0 : nil }
                     try library.setLengths(runtime: item.runtimeMinutes, pageCount: pages, for: item)
-                    if mode != item.progressMode { try library.setProgressMode(mode, for: item) }
                 }
-                if item.kind.hasLength {
+                if item.kind.isPaged, mode != item.progressMode { try library.setProgressMode(mode, for: item) }
+                if item.kind.hasLength, lengthText != loadedLengthText {
                     let runtime = Int(lengthText.trimmingCharacters(in: .whitespaces)).flatMap { $0 > 0 ? $0 : nil }
                     try library.setLengths(runtime: runtime, pageCount: item.pageCount, for: item)
                 }

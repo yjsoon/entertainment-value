@@ -132,11 +132,11 @@ struct Library {
     func setLengths(runtime: Int?, pageCount: Int?, for item: Item) throws {
         try requireKnownKind(item)
         let changed = item.runtimeMinutes != runtime || item.pageCount != pageCount
-        let oldPlainMinutes = plainTapMinutes(for: item).0
+        let oldPlain = plainTapMinutes(for: item)
         item.runtimeMinutes = runtime
         item.pageCount = pageCount
         item.updatedAt = now()
-        if changed { rederiveMinutes(of: item, oldPlainMinutes: oldPlainMinutes) }
+        if changed { rederiveMinutes(of: item, oldPlain: oldPlain) }
         try saveIfNeeded()
     }
 
@@ -724,8 +724,13 @@ struct Library {
         if let state {
             if state.logID == log.id {
                 log.kind = state.kind
-                log.minutes = state.minutes
-                log.durationSource = state.source
+                // Only films and books change a day's time on finishing. For
+                // the rest the time is current, and may have followed a new
+                // length since the finish.
+                if item.kind == .film || item.kind.isPaged {
+                    log.minutes = state.minutes
+                    log.durationSource = state.source
+                }
                 log.percent = state.percent
                 log.page = state.page
                 log.count = state.count
@@ -1034,7 +1039,7 @@ struct Library {
 
     /// Works out every guessed length again after the running time or page
     /// count changed. Timed sessions and part-watches keep what you said.
-    private func rederiveMinutes(of item: Item, oldPlainMinutes: Double) {
+    private func rederiveMinutes(of item: Item, oldPlain: (minutes: Double, source: DurationSource)) {
         let runtime = item.runtimeMinutes.map(Double.init)
         let pageCount = item.pageCount.flatMap { $0 > 0 ? $0 : nil }
         for log in item.dayLogs {
@@ -1074,7 +1079,8 @@ struct Library {
             case .music:
                 // A whole-album listen, or a finish that folded one in,
                 // follows the album's length. Other times keep what was said.
-                guard !timed, abs(log.minutes - oldPlainMinutes) < 0.5 else { continue }
+                guard !timed, log.durationSource == oldPlain.source,
+                      abs(log.minutes - oldPlain.minutes) < 0.5 else { continue }
                 (log.minutes, log.durationSource) = plainTapMinutes(for: item)
             case .game, .other:
                 continue

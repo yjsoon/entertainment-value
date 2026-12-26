@@ -898,6 +898,11 @@ struct LibraryTests {
         try library.setLengths(runtime: 52, pageCount: nil, for: album)
         #expect(log.minutes == 52)
         #expect(part.minutes == 12)
+        // Passing through its length doesn't capture it either.
+        try library.setLengths(runtime: 12, pageCount: nil, for: album)
+        try library.setLengths(runtime: 52, pageCount: nil, for: album)
+        #expect(part.minutes == 12)
+        #expect(part.durationSource == .estimated)
         // A second tap takes the day back.
         #expect(try library.toggleDay(album) == nil)
         #expect(album.logs?.map(\.minutes) == [12])
@@ -907,9 +912,15 @@ struct LibraryTests {
     func musicFinishFollowsLength() throws {
         let album = insert(Item(kind: .music, title: "Blue Lines", status: .active))
         _ = try library.toggleDay(album)
+        let before = library.dayState(of: album)
         let finish = try library.finish(album)
         #expect(finish.minutes == 45)
         try library.setLengths(runtime: 38, pageCount: nil, for: album)
+        #expect(finish.minutes == 38)
+        #expect(finish.durationSource == .derived)
+        // Undoing the finish keeps the new length, not the old guess.
+        try library.undoFinish(finish, restoring: before)
+        #expect(finish.kind == .session)
         #expect(finish.minutes == 38)
         #expect(finish.durationSource == .derived)
     }

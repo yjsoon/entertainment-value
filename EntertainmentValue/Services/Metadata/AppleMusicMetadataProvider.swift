@@ -55,11 +55,14 @@ nonisolated struct AppleMusicMetadataProvider: MetadataProvider {
         )
         let payload = try decode(AppleMusicResponse.self, from: response.data)
         var album = payload.results.first { $0.wrapperType == "collection" }.flatMap(makeResult) ?? result
-        let milliseconds = payload.results
+        let times = payload.results
             .filter { $0.wrapperType == "track" }
             .compactMap(\.trackTimeMillis)
-            .reduce(0, +)
-        if milliseconds > 0 {
+        let milliseconds = times.reduce(0, +)
+        // A box set past the lookup limit, or tracks without times, would
+        // give a short length, so the length stays unknown instead.
+        let complete = album.episodeCount.map { times.count >= $0 } ?? true
+        if milliseconds > 0, complete {
             album = album.with(durationMinutes: Int((Double(milliseconds) / 60_000).rounded()))
         }
         var facts = [MetadataFact]()

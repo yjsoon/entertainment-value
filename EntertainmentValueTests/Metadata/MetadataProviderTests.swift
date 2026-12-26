@@ -237,6 +237,22 @@ struct MetadataProviderTests {
         #expect(queryItems.contains(URLQueryItem(name: "limit", value: "200")))
     }
 
+    @Test("Apple Music leaves an album's length unknown when tracks are missing")
+    func appleMusicIncompleteAlbum() async throws {
+        let json = """
+        {"resultCount": 3, "results": [
+          {"wrapperType": "collection", "collectionId": 1500, "collectionName": "Box Set",
+           "artistName": "Someone", "trackCount": 3},
+          {"wrapperType": "track", "collectionId": 1500, "trackTimeMillis": 300000},
+          {"wrapperType": "track", "collectionId": 1500, "trackTimeMillis": 1500000}
+        ]}
+        """
+        let provider = AppleMusicMetadataProvider(httpClient: FixtureHTTPClient(data: Data(json.utf8)))
+        let album = try #require(try await provider.search(MetadataSearchRequest(query: "Box Set", mediaType: .music)).results.first)
+        let details = try await provider.details(for: album)
+        #expect(details.result.durationMinutes == nil)
+    }
+
     @Test("Apple Books maps Joanna Stern metadata and artwork")
     func appleBooksSearch() async throws {
         let client = FixtureHTTPClient(data: appleBooksFixture)
