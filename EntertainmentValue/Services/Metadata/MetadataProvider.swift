@@ -185,6 +185,7 @@ enum MetadataServiceFactory {
                 )
             ),
             ApplePodcastMetadataProvider(httpClient: httpClient),
+            AppleMusicMetadataProvider(httpClient: httpClient),
         ]
 
         return MetadataServiceBundle(

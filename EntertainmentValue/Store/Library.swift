@@ -132,10 +132,11 @@ struct Library {
     func setLengths(runtime: Int?, pageCount: Int?, for item: Item) throws {
         try requireKnownKind(item)
         let changed = item.runtimeMinutes != runtime || item.pageCount != pageCount
+        let oldPlain = plainTapMinutes(for: item)
         item.runtimeMinutes = runtime
         item.pageCount = pageCount
         item.updatedAt = now()
-        if changed { rederiveMinutes(of: item) }
+        if changed { rederiveMinutes(of: item, oldPlain: oldPlain) }
         try saveIfNeeded()
     }
 
@@ -185,11 +186,19 @@ struct Library {
             try delete(existing)
             return nil
         }
-        let minutes = item.kind.isPaged ? ReadingMath.plainReadMinutes : item.kind.fallbackMinutes
+        let (minutes, source) = plainTapMinutes(for: item)
         let kind: LogKind = item.kind.isPaged ? .progress : .session
-        let log = makeLog(item, kind: kind, on: day, minutes: minutes, source: .estimated)
+        let log = makeLog(item, kind: kind, on: day, minutes: minutes, source: source)
         try touch(item, logged: day)
         return log
+    }
+
+    /// A one-tap day: a plain read, a typical sitting, or one play of an
+    /// album whose length is known.
+    private func plainTapMinutes(for item: Item) -> (Double, DurationSource) {
+        if item.kind.isPaged { return (ReadingMath.plainReadMinutes, .estimated) }
+        if item.kind == .music, let runtime = item.runtimeMinutes, runtime > 0 { return (Double(runtime), .derived) }
+        return (item.kind.fallbackMinutes, .estimated)
     }
 
     /// True when a day's log holds nothing but a one-tap "read" or "played".
@@ -308,7 +317,7 @@ struct Library {
             log.percent = 100
             log.page = item.pageCount
             log.durationSource = .estimated
-        case .tv, .podcast, .game:
+        case .tv, .podcast, .game, .music, .other:
             // The hours are already in the episode and session days.
             break
         }
@@ -669,8 +678,8 @@ struct Library {
                 )), .estimated)
             }
             return (ReadingMath.plainReadMinutes, .estimated)
-        case .game:
-            return (log.kind == .finished ? 0 : item.kind.fallbackMinutes, .estimated)
+        case .game, .music, .other:
+            return log.kind == .finished ? (0, .estimated) : plainTapMinutes(for: item)
         }
     }
 
@@ -715,8 +724,13 @@ struct Library {
         if let state {
             if state.logID == log.id {
                 log.kind = state.kind
-                log.minutes = state.minutes
-                log.durationSource = state.source
+                // Only films and books change a day's time on finishing. For
+                // the rest the time is current, and may have followed a new
+                // length since the finish.
+                if item.kind == .film || item.kind.isPaged {
+                    log.minutes = state.minutes
+                    log.durationSource = state.source
+                }
                 log.percent = state.percent
                 log.page = state.page
                 log.count = state.count
@@ -736,7 +750,7 @@ struct Library {
                 log.durationSource = .estimated
             case .tv, .podcast:
                 if log.count > 0 { log.kind = .episode } else { detach(log) }
-            case .game:
+            case .game, .music, .other:
                 log.kind = .session
             }
             if item.status != .shelved { item.status = .active }
@@ -1025,7 +1039,7 @@ struct Library {
 
     /// Works out every guessed length again after the running time or page
     /// count changed. Timed sessions and part-watches keep what you said.
-    private func rederiveMinutes(of item: Item) {
+    private func rederiveMinutes(of item: Item, oldPlain: (minutes: Double, source: DurationSource)) {
         let runtime = item.runtimeMinutes.map(Double.init)
         let pageCount = item.pageCount.flatMap { $0 > 0 ? $0 : nil }
         for log in item.dayLogs {
@@ -1062,7 +1076,13 @@ struct Library {
                         ))
                     }
                 }
-            case .game:
+            case .music:
+                // A whole-album listen, or a finish that folded one in,
+                // follows the album's length. Other times keep what was said.
+                guard !timed, log.durationSource == oldPlain.source,
+                      abs(log.minutes - oldPlain.minutes) < 0.5 else { continue }
+                (log.minutes, log.durationSource) = plainTapMinutes(for: item)
+            case .game, .other:
                 continue
             }
         }
@@ -1188,6 +1208,8 @@ struct Library {
     }
 
     private func lastUsedService(for kind: MediaKind, excluding itemID: UUID, before day: Date) -> UUID? {
+        // Other is a catch-all, so one class says nothing about the next.
+        guard kind != .other else { return nil }
         let end = calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: day)) ?? day
         var descriptor = FetchDescriptor<Log>(
             predicate: #Predicate { $0.serviceID != nil && $0.date < end },

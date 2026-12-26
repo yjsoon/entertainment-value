@@ -16,14 +16,14 @@ struct AddView: View {
     @State private var isSearching = false
     @State private var manualKind = MediaKind.book
 
-    private static let searchKinds: [MediaKind] = [.film, .tv, .book, .game, .podcast]
+    private static let searchKinds: [MediaKind] = [.film, .tv, .book, .game, .podcast, .music]
 
     var body: some View {
         NavigationStack {
             List {
                 if trimmedQuery.isEmpty {
                     Section {
-                        Text("Search films, TV, books, games and podcasts at once. Tap a result to start it now, or add it to Up next.")
+                        Text("Search films, TV, books, games, podcasts and albums at once. Tap a result to start it now, or add it to Up next.")
                             .foregroundStyle(Theme.muted)
                     }
                     .listRowBackground(Theme.raised)
@@ -51,7 +51,7 @@ struct AddView: View {
                         Picker("Kind", selection: $manualKind) {
                             ForEach(MediaKind.allCases) { Text($0.displayName).tag($0) }
                         }
-                        Button("Add \u{201C}\(trimmedQuery)\u{201D} as a \(manualKind.displayName.lowercased())") {
+                        Button("Add \u{201C}\(trimmedQuery)\u{201D} to \(manualKind.pluralName)") {
                             addManually()
                         }
                     }
@@ -110,10 +110,11 @@ struct AddView: View {
 
         await withTaskGroup(of: (MediaKind, Result<[MetadataSearchResult], any Error>).self) { group in
             for kind in Self.searchKinds {
+                guard let mediaType = kind.metadataType else { continue }
                 group.addTask {
                     do {
                         let page = try await catalog.search(
-                            MetadataSearchRequest(query: text, mediaType: kind.metadataType, limit: 8)
+                            MetadataSearchRequest(query: text, mediaType: mediaType, limit: 8)
                         )
                         return (kind, .success(page.results))
                     } catch {

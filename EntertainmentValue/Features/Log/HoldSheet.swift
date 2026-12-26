@@ -106,8 +106,8 @@ struct HoldSheet: View {
                 positionEntry
             }
             finishButton("Finished")
-        case .game:
-            wideButton(log == nil ? "Played" : "Played \u{2713}", filled: log != nil, action: toggle)
+        case .game, .music, .other:
+            wideButton(log == nil ? item.kind.sessionButton : item.kind.sessionButton + " \u{2713}", filled: log != nil, action: toggle)
                 .accessibilityIdentifier("hold.toggle")
             VStack(alignment: .leading, spacing: 8) {
                 SectionLabel(text: "How long?")

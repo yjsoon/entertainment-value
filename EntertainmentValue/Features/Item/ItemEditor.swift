@@ -20,6 +20,8 @@ struct ItemEditor: View {
     @State private var status = ItemStatus.active
     @State private var lengthText = ""
     @State private var pageCountText = ""
+    @State private var loadedLengthText = ""
+    @State private var loadedPageCountText = ""
     @State private var editingPurchase = false
     /// A price typed in this visit, saved with everything else.
     @State private var pendingPurchase: PurchaseDraft?
@@ -45,7 +47,7 @@ struct ItemEditor: View {
                 topBar
                 header
                 if item.hasKnownKind, item.kind.isPaged { progressCard }
-                if item.hasKnownKind, item.kind == .film || item.kind.isEpisodic { lengthCard }
+                if item.hasKnownKind, item.kind.hasLength { lengthCard }
                 sourceCard
                 statusCard
                 historyCard
@@ -203,7 +205,7 @@ struct ItemEditor: View {
     }
 
     private var lengthCard: some View {
-        Card(title: item.kind == .film ? "Running time" : "Typical episode") {
+        Card(title: item.kind == .film ? "Running time" : item.kind == .music ? "Album length" : "Typical episode") {
             HStack {
                 TextField("Minutes", text: $lengthText)
                     .keyboardType(.numberPad)
@@ -327,6 +329,8 @@ struct ItemEditor: View {
         case .book, .comic: "Reading"
         case .film, .tv: "Watching"
         case .game: "Playing"
+        case .music: "Listening"
+        case .other: "Doing"
         case .podcast: "Listening"
         }
     }
@@ -390,7 +394,7 @@ struct ItemEditor: View {
     private func rowDetail(_ log: Log) -> String {
         let text = detail(log)
         // A timed game session already says how long.
-        let timeShown = item.kind == .game && log.durationSource == .measured && log.kind != .finished
+        let timeShown = item.kind.isSessional && log.durationSource == .measured && log.kind != .finished
         guard !log.backdated, log.minutes > 0, !timeShown else { return text }
         let time = log.minutes.hoursLabel(guessed: log.durationSource == .estimated)
         return text.isEmpty ? time : "\(text) \u{00B7} \(time)"
@@ -407,7 +411,7 @@ struct ItemEditor: View {
             previousPage: item.page(before: log.date),
             minutes: log.minutes,
             measured: log.durationSource == .measured
-        ) ?? (item.kind == .film ? "watched some" : item.kind == .game ? "played" : "")
+        ) ?? (item.kind == .film ? "watched some" : item.kind.isSessional ? item.kind.sessionWord : "")
     }
 
     private func load() {
@@ -418,6 +422,8 @@ struct ItemEditor: View {
         status = item.status
         lengthText = item.runtimeMinutes.map(String.init) ?? ""
         pageCountText = item.pageCount.map(String.init) ?? ""
+        loadedLengthText = lengthText
+        loadedPageCountText = pageCountText
         // A service or free reason kept alongside a price wins, so saving
         // again doesn't quietly drop it.
         if let id = item.serviceID {
@@ -458,14 +464,16 @@ struct ItemEditor: View {
             try library.rename(item, to: title)
             // Unknown media read as film through `kind`; skip length rewrites
             // so rename, source and status can still be saved.
+            // Lengths are saved only when edited, so one that arrived from
+            // the catalogue while this was open isn't cleared.
             if item.hasKnownKind {
-                if item.kind.isPaged {
+                if item.kind.isPaged, pageCountText != loadedPageCountText {
                     // Lengths first, while days are still read in the old units.
                     let pages = Int(pageCountText.trimmingCharacters(in: .whitespaces)).flatMap { $0 > 0 ? $0 : nil }
                     try library.setLengths(runtime: item.runtimeMinutes, pageCount: pages, for: item)
-                    if mode != item.progressMode { try library.setProgressMode(mode, for: item) }
                 }
-                if item.kind == .film || item.kind.isEpisodic {
+                if item.kind.isPaged, mode != item.progressMode { try library.setProgressMode(mode, for: item) }
+                if item.kind.hasLength, lengthText != loadedLengthText {
                     let runtime = Int(lengthText.trimmingCharacters(in: .whitespaces)).flatMap { $0 > 0 ? $0 : nil }
                     try library.setLengths(runtime: runtime, pageCount: item.pageCount, for: item)
                 }
