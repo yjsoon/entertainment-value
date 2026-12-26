@@ -10,6 +10,7 @@ struct ValueView: View {
 
     @State private var month = MonthKey(.now)
     @State private var editing: ServiceEditorTarget?
+    @State private var sortingUnlinked = false
 
     private var summary: MonthSummary {
         let interval = month.interval()
@@ -57,11 +58,12 @@ struct ValueView: View {
                 }
                 boughtLines(summary)
                 if summary.freeMinutes > 0 {
-                    Text("Free this month: \(summary.freeMinutes.hoursLabel) from the library, loans and gifts.")
+                    Text("Free this month: \(summary.freeMinutes.hoursLabel(guessed: summary.freeMostlyEstimated)) from the library, loans and gifts.")
                         .font(.footnote)
                         .foregroundStyle(Theme.muted)
                         .padding(.horizontal, 4)
                 }
+                unlinkedLine(summary)
                 otherServices(summary)
             }
             .padding(.horizontal, 16)
@@ -71,6 +73,46 @@ struct ValueView: View {
         .toolbar(.hidden, for: .navigationBar)
         .sheet(item: $editing) { target in
             ServiceEditor(target: target)
+        }
+        .sheet(isPresented: $sortingUnlinked) {
+            UnlinkedSheet(items: unlinkedItems, month: month)
+        }
+    }
+
+    /// Things with days this month that count against nothing: no service
+    /// running that day, no purchase and no free reason.
+    private var unlinkedItems: [Item] {
+        let interval = month.interval()
+        var seen = Set<UUID>()
+        return logs.compactMap { log -> Item? in
+            guard !log.backdated, interval.contains(log.date), log.paid == .unknown,
+                  let item = log.item, seen.insert(item.id).inserted else { return nil }
+            return item
+        }
+    }
+
+    @ViewBuilder
+    private func unlinkedLine(_ summary: MonthSummary) -> some View {
+        if summary.unattributedMinutes > 0 {
+            let count = unlinkedItems.count
+            Button {
+                sortingUnlinked = true
+            } label: {
+                HStack(spacing: 8) {
+                    Text("Linked to nothing: \(summary.unattributedMinutes.hoursLabel(guessed: summary.unattributedMostlyEstimated)) on \(count == 1 ? "1 thing" : "\(count) things"), so they're not in any rate. Say where they're from.")
+                        .multilineTextAlignment(.leading)
+                    Spacer(minLength: 0)
+                    Image(systemName: "chevron.right")
+                        .font(.footnote.weight(.bold))
+                }
+                .font(.footnote)
+                .foregroundStyle(Theme.muted)
+                .padding(.horizontal, 4)
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("unlinkedLine")
         }
     }
 
@@ -150,19 +192,29 @@ struct ValueView: View {
         let lines: [(Purchase, Item)] = relevant.compactMap { purchase in
             items.first { $0.id == purchase.itemID }.map { (purchase, $0) }
         }
-        if !lines.isEmpty {
+        // Marked bought with no price yet, so its hours still show somewhere.
+        let priced = Set(purchases.map(\.itemID))
+        let boughtThisMonth = Set(logs.filter { $0.bought && interval.contains($0.date) }.compactMap { $0.item?.id })
+        let unpriced = items.filter {
+            !priced.contains($0.id) && ($0.bought && usedItemIDs.contains($0.id) || boughtThisMonth.contains($0.id))
+        }
+        if !lines.isEmpty || !unpriced.isEmpty {
             VStack(alignment: .leading, spacing: 6) {
                 ForEach(lines, id: \.0.id) { purchase, item in
                     HStack(alignment: .firstTextBaseline) {
-                        Text("Bought: \(item.title), \(purchase.homeAmount.money()) · \(item.totalMinutes.hoursLabel) so far")
+                        Text("Bought: \(item.title), \(purchase.homeAmount.money()) · \(item.totalMinutes.hoursLabel(guessed: item.hoursMostlyGuessed)) so far")
                             .foregroundStyle(Theme.muted)
                         Spacer(minLength: 8)
                         if let perHour = ValueMath.lifetimeCostPerHour(homeAmount: purchase.homeAmount, lifetimeMinutes: item.totalMinutes) {
-                            Text("\(perHour.money())/h")
+                            Text("\(item.hoursMostlyGuessed ? "~" : "")\(perHour.money())/h")
                                 .font(.subheadline.weight(.bold))
                                 .monospacedDigit()
                         }
                     }
+                }
+                ForEach(unpriced) { item in
+                    Text("Bought: \(item.title), no price yet \u{00B7} \(item.totalMinutes.hoursLabel(guessed: item.hoursMostlyGuessed)) so far")
+                        .foregroundStyle(Theme.muted)
                 }
             }
             .font(.subheadline)
@@ -260,7 +312,7 @@ private struct HeroCard: View {
             HStack {
                 Text(spendLine)
                 Spacer()
-                Text(summary.subscriptionMinutes.hoursLabel)
+                Text(summary.subscriptionMinutes.hoursLabel(guessed: summary.subscriptionsMostlyEstimated))
             }
             .font(.subheadline)
             .foregroundStyle(Theme.onInkMuted)
@@ -401,5 +453,62 @@ struct ServiceCard: View {
         }
         if service.cycle != .monthly { parts.append(service.cycle.displayName.lowercased()) }
         return parts.joined(separator: " · ")
+    }
+}
+
+/// This month's things that count against nothing. Tap one to say where
+/// it's from.
+private struct UnlinkedSheet: View {
+    let items: [Item]
+    let month: MonthKey
+
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            if items.isEmpty {
+                Text("All sorted. Every hour this month counts against something.")
+                    .font(.body)
+                    .foregroundStyle(Theme.muted)
+                    .multilineTextAlignment(.center)
+                    .padding(32)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .navigationTitle("Linked to nothing")
+                    .navigationBarTitleDisplayMode(.inline)
+                    .toolbar {
+                        ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
+                    }
+                    .paperBackground()
+            } else {
+                List(items) { item in
+                    NavigationLink {
+                        SourcePrompt(item: item, month: month)
+                            .toolbar(.hidden, for: .navigationBar)
+                    } label: {
+                        HStack(spacing: 12) {
+                            ArtworkView(url: item.artworkURL, kind: item.kind, cornerRadius: 6)
+                                .frame(width: 32, height: 48)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(item.title)
+                                    .font(.callout.weight(.semibold))
+                                    .lineLimit(1)
+                                Text(item.kind.displayName)
+                                    .font(.footnote)
+                                    .foregroundStyle(Theme.muted)
+                            }
+                        }
+                    }
+                    .listRowBackground(Theme.raised)
+                    .accessibilityIdentifier("unlinked.\(item.title)")
+                }
+                .navigationTitle("Linked to nothing")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
+                }
+                .paperBackground()
+            }
+        }
+        .presentationDetents([.medium, .large])
     }
 }

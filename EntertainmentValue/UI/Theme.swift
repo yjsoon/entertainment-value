@@ -98,4 +98,9 @@ nonisolated extension Double {
         let minutes = rounded % 60
         return minutes == 0 ? "\(hours)h" : "\(hours)h \(minutes)m"
     }
+
+    /// The same, with a "~" in front when the hours are mostly guesses.
+    func hoursLabel(guessed: Bool) -> String {
+        (guessed ? "~" : "") + hoursLabel
+    }
 }

@@ -66,7 +66,7 @@ struct ItemEditor: View {
             PurchaseEditor(existing: shownPurchase) { pendingPurchase = $0 }
         }
         .sheet(item: $ratingTarget) { log in
-            RatingSheet(log: log)
+            RatingSheet(log: log, editsTime: !log.backdated && item.hasKnownKind)
         }
         .confirmationDialog("Remove \(item.title) and its history?", isPresented: $confirmingDelete, titleVisibility: .visible) {
             Button("Remove", role: .destructive) {
@@ -284,14 +284,15 @@ struct ItemEditor: View {
                                 if let rating = log.rating {
                                     Text(Stars.text(rating)).foregroundStyle(item.kind.color)
                                 }
-                                Text(detail(log))
+                                Text(rowDetail(log))
                                     .font(.subheadline)
                                     .foregroundStyle(Theme.muted)
                             }
                             .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
-                        .accessibilityHint("Rate or add a note")
+                        .accessibilityHint(log.backdated ? "Rate or add a note" : "Change the time, rate or add a note")
+                        .accessibilityIdentifier("historyDay")
                         Button {
                             logToRemove = log
                         } label: {
@@ -372,7 +373,7 @@ struct ItemEditor: View {
         let days = Set(logs.map { Calendar.current.startOfDay(for: $0.date) }).count
         let dayText = days == 1 ? "1 day" : "\(days) days"
         let minutes = item.totalMinutes
-        return minutes > 0 ? "\(dayText) \u{00B7} about \(minutes.hoursLabel)" : dayText
+        return minutes > 0 ? "\(dayText) \u{00B7} \(minutes.hoursLabel(guessed: item.hoursMostlyGuessed))" : dayText
     }
 
     private func dayLabel(_ date: Date) -> String {
@@ -383,6 +384,16 @@ struct ItemEditor: View {
             return date.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated))
         }
         return date.formatted(.dateTime.day().month(.abbreviated).year())
+    }
+
+    /// What the day held, then how long it took, with "~" for a guess.
+    private func rowDetail(_ log: Log) -> String {
+        let text = detail(log)
+        // A timed game session already says how long.
+        let timeShown = item.kind == .game && log.durationSource == .measured && log.kind != .finished
+        guard !log.backdated, log.minutes > 0, !timeShown else { return text }
+        let time = log.minutes.hoursLabel(guessed: log.durationSource == .estimated)
+        return text.isEmpty ? time : "\(text) \u{00B7} \(time)"
     }
 
     private func detail(_ log: Log) -> String {

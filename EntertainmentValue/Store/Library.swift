@@ -212,6 +212,19 @@ struct Library {
         return log
     }
 
+    /// Sets how long a day took, as you remember or timed it. The day keeps
+    /// what else it holds; a film's later finish counts what's left.
+    func setMinutes(_ minutes: Double, for log: Log) throws {
+        guard let item = log.item else { return }
+        try requireKnownKind(item)
+        guard minutes.isFinite else { throw LibraryError.invalidEntry("That isn't a length of time.") }
+        log.minutes = max(0, minutes)
+        log.durationSource = .measured
+        item.updatedAt = now()
+        recalculateNext(of: item, after: log.date)
+        try saveIfNeeded()
+    }
+
     /// Sets how far through a book or comic you got on a day. Reaching 100%
     /// finishes it.
     @discardableResult
@@ -748,6 +761,8 @@ struct Library {
                 currencyCode: draft.currencyCode, homeRate: draft.homeRate, date: draft.date
             ))
         }
+        // Days linked to nothing were on the copy you bought.
+        for log in item.dayLogs where log.paid == .unknown { apply(.bought(), to: log) }
         item.updatedAt = now()
         try saveIfNeeded()
     }
@@ -785,16 +800,38 @@ struct Library {
     /// current watch or read-through move with it (including one just
     /// finished), so a guessed link that was wrong is fixed where it counts
     /// now. Earlier months and earlier read-throughs keep theirs. An import
-    /// can set a guessed default; the edit screen always names one.
-    func setPaid(_ paid: Payment, for item: Item) throws {
+    /// can set a guessed default; the edit screen always names one. Days in
+    /// `filling` that count against nothing take it too, for sorting out an
+    /// earlier month from Value.
+    func setPaid(_ paid: Payment, for item: Item, filling interval: DateInterval? = nil) throws {
         if case let .service(id, _) = paid, !allServiceIDs().contains(id) {
             throw LibraryError.unknownService(id)
         }
         let old = item.paid
+        // A service only takes days it was running on, as a tap does.
+        let fits: (Log) -> Bool = { log in
+            guard case let .service(id, _) = paid else { return true }
+            return activeServiceIDs(on: log.date).contains(id)
+        }
+        // An answer for an earlier month only fills that month, unless nobody
+        // had named a source for the item at all.
+        if let interval, old != .unknown, !old.guessed {
+            for log in item.dayLogs where interval.contains(log.date) && log.paid == .unknown && fits(log) {
+                apply(paid, to: log)
+            }
+            item.updatedAt = now()
+            try saveIfNeeded()
+            return
+        }
         apply(paid, toItem: item)
         if old != paid {
             // A day that named its own payment, such as a borrowed copy, keeps it.
-            for log in currentRun(of: item) where log.paid == old || log.paid == .unknown || log.paid.guessed {
+            for log in currentRun(of: item) where (log.paid == old || log.paid == .unknown || log.paid.guessed) && fits(log) {
+                apply(paid, to: log)
+            }
+        }
+        if let interval {
+            for log in item.dayLogs where interval.contains(log.date) && log.paid == .unknown && fits(log) {
                 apply(paid, to: log)
             }
         }
@@ -991,7 +1028,10 @@ struct Library {
     private func rederiveMinutes(of item: Item) {
         let runtime = item.runtimeMinutes.map(Double.init)
         let pageCount = item.pageCount.flatMap { $0 > 0 ? $0 : nil }
-        for log in item.dayLogs where log.durationSource != .measured {
+        for log in item.dayLogs {
+            let timed = log.durationSource == .measured
+            // A time you set stays; a book's position still follows the page count.
+            if timed, !item.kind.isPaged { continue }
             switch item.kind {
             case .tv, .podcast:
                 guard log.count > 0 else { continue }
@@ -1005,18 +1045,22 @@ struct Library {
                 if log.kind == .finished {
                     log.percent = 100
                     log.page = pageCount
-                    log.minutes = readingFinishMinutes(for: log, of: item)
+                    if !timed { log.minutes = readingFinishMinutes(for: log, of: item) }
                 } else if item.progressMode == .pages, let page = log.page {
                     log.percent = pageCount.map { Double(page) / Double($0) * 100 }
-                    log.minutes = max(ReadingMath.minimumMinutes, ReadingMath.minutes(
-                        fromPage: item.page(before: log.date, calendar: calendar), toPage: page, kind: item.kind
-                    ))
+                    if !timed {
+                        log.minutes = max(ReadingMath.minimumMinutes, ReadingMath.minutes(
+                            fromPage: item.page(before: log.date, calendar: calendar), toPage: page, kind: item.kind
+                        ))
+                    }
                 } else if let percent = log.percent {
                     log.page = pageCount.map { Int((percent / 100 * Double($0)).rounded()) }
-                    log.minutes = max(ReadingMath.minimumMinutes, ReadingMath.minutes(
-                        fromPercent: item.percent(before: log.date, calendar: calendar),
-                        toPercent: percent, pageCount: pageCount, kind: item.kind
-                    ))
+                    if !timed {
+                        log.minutes = max(ReadingMath.minimumMinutes, ReadingMath.minutes(
+                            fromPercent: item.percent(before: log.date, calendar: calendar),
+                            toPercent: percent, pageCount: pageCount, kind: item.kind
+                        ))
+                    }
                 }
             case .game:
                 continue

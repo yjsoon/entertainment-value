@@ -87,9 +87,14 @@ nonisolated struct UsageEntry: Hashable, Sendable {
     var serviceID: UUID?
     var purchaseItemID: UUID?
     var freeReason: FreeReason?
+    /// The rating of the watch, read or playthrough this log belongs to.
     var rating: Double?
     var kind: MediaKind
     var finishedSomething: Bool
+    var itemID: UUID? = nil
+
+    /// Linked to nothing: no service, no purchase and no free reason.
+    var isUnattributed: Bool { serviceID == nil && purchaseItemID == nil && freeReason == nil }
 }
 
 nonisolated struct PurchaseRecord: Hashable, Sendable {
@@ -130,12 +135,17 @@ nonisolated struct MonthSummary: Hashable, Sendable {
     let minutes: Double
     let estimatedMinutes: Double
     let freeMinutes: Double
+    let freeEstimatedMinutes: Double
+    /// Hours linked to no service, purchase or free reason.
+    let unattributedMinutes: Double
+    let unattributedEstimatedMinutes: Double
     let finishes: Int
     let services: [ServiceValue]
     let minutesByKind: [MediaKind: Double]
     /// Minutes weighted by rating, for the "cost per enjoyed hour" line.
     let enjoyedMinutes: Double
-    let ratedLogs: Int
+    /// Things used this month that carry a rating.
+    let ratedItems: Int
 
     var totalSpend: Decimal { subscriptionSpend + purchaseSpend }
     var hours: Double { minutes / 60 }
@@ -145,9 +155,9 @@ nonisolated struct MonthSummary: Hashable, Sendable {
         return totalSpend / Decimal(hours)
     }
 
-    /// Shown only once at least three logs in the month carry a rating.
+    /// Shown only once at least three things used in the month are rated.
     var costPerEnjoyedHour: Decimal? {
-        guard ratedLogs >= 3, enjoyedMinutes > 0 else { return nil }
+        guard ratedItems >= 3, enjoyedMinutes > 0 else { return nil }
         return totalSpend / Decimal(enjoyedMinutes / 60)
     }
 
@@ -171,10 +181,10 @@ nonisolated struct MonthSummary: Hashable, Sendable {
     }
 
     /// The subscription rate again, with each hour weighted by its rating.
-    /// Shown once at least three logs in the month carry a rating.
+    /// Shown once at least three things used in the month are rated.
     var subscriptionCostPerEnjoyedHour: Decimal? {
         let enjoyed = paidServices.reduce(0) { $0 + $1.enjoyedMinutes }
-        guard ratedLogs >= 3, enjoyed > 0, subscriptionSpend > 0 else { return nil }
+        guard ratedItems >= 3, enjoyed > 0, subscriptionSpend > 0 else { return nil }
         return subscriptionSpend / Decimal(enjoyed / 60)
     }
 
@@ -184,6 +194,10 @@ nonisolated struct MonthSummary: Hashable, Sendable {
     }
 
     var isMostlyEstimated: Bool { minutes > 0 && estimatedMinutes * 2 > minutes }
+    var freeMostlyEstimated: Bool { freeMinutes > 0 && freeEstimatedMinutes * 2 > freeMinutes }
+    var unattributedMostlyEstimated: Bool {
+        unattributedMinutes > 0 && unattributedEstimatedMinutes * 2 > unattributedMinutes
+    }
 }
 
 nonisolated enum ValueMath {
@@ -209,18 +223,29 @@ nonisolated enum ValueMath {
         var total = 0.0
         var estimated = 0.0
         var free = 0.0
+        var freeEstimated = 0.0
+        var unattributed = 0.0
+        var unattributedEstimated = 0.0
         var finishes = 0
         var enjoyed = 0.0
-        var rated = 0
+        var ratedItems = Set<UUID>()
 
         for entry in inMonth {
             let minutes = max(0, entry.minutes)
             total += minutes
             minutesByKind[entry.kind, default: 0] += minutes
             if entry.source == .estimated { estimated += minutes }
-            if entry.freeReason != nil { free += minutes }
+            let guessed = entry.source == .estimated
+            if entry.freeReason != nil {
+                free += minutes
+                if guessed { freeEstimated += minutes }
+            }
+            if entry.isUnattributed {
+                unattributed += minutes
+                if guessed { unattributedEstimated += minutes }
+            }
             if entry.finishedSomething { finishes += 1 }
-            if entry.rating != nil { rated += 1 }
+            if entry.rating != nil, let itemID = entry.itemID { ratedItems.insert(itemID) }
             enjoyed += minutes * enjoymentFactor(rating: entry.rating)
             if let serviceID = entry.serviceID {
                 var bucket = minutesByService[serviceID] ?? (0, 0, 0, 0)
@@ -264,11 +289,14 @@ nonisolated enum ValueMath {
             minutes: total,
             estimatedMinutes: estimated,
             freeMinutes: free,
+            freeEstimatedMinutes: freeEstimated,
+            unattributedMinutes: unattributed,
+            unattributedEstimatedMinutes: unattributedEstimated,
             finishes: finishes,
             services: values,
             minutesByKind: minutesByKind,
             enjoyedMinutes: enjoyed,
-            ratedLogs: rated
+            ratedItems: ratedItems.count
         )
     }
 
