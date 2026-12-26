@@ -9,7 +9,7 @@ A file is plain JSON, UTF-8, saved with a `.json` extension. You open it in the 
 - **Import only adds and fills in.** It never deletes an item, a log, a service or a purchase, and never clears a value you already have.
 - **Importing the same file twice changes nothing the second time.** Everything carries a stable `id`, and the matching rules below are written so a re-run finds what the first run made.
 - **One log per item per day.** A second log for the same item on the same day is merged into the first, not added beside it.
-- **Unknown values are refused, not guessed.** An item whose `kind` the app doesn't know (say `"music"`) is skipped and listed in the preview. It is never stored as a film.
+- **Unknown values are refused, not guessed.** An item whose `kind` the app doesn't know (say `"audiobook"`) is skipped and listed in the preview. It is never stored as a film.
 - **Every hour says how it was worked out.** Real timings (Steam playtime, Kindle, Overcast) are `measured`. Hours from a runtime or page count are `derived`. Typical lengths, and anything carried over from Sofa, are `estimated`.
 - **Every imported log says who paid for it.** The app's habit of linking a log to the service you used last is switched off for imports, so a file can't quietly put a year of watching on the wrong subscription.
 
@@ -104,11 +104,11 @@ A file may list a service only to point at one you already have: `{ "id": "…",
 | Field | Required | Meaning |
 |---|---|---|
 | `id` | yes | Stable ID, as above. |
-| `kind` | yes | `film`, `tv`, `book`, `comic`, `game` or `podcast`. Anything else is refused. |
+| `kind` | yes | `film`, `tv`, `book`, `comic`, `game`, `podcast`, `music` or `other`. Anything else is refused. `music` is usually an album; `other` is anything that fits nowhere else. Older versions of the app refuse `music` and `other`. |
 | `title` | yes | |
 | `creator` | no | Author, director, studio or host. |
 | `year` | no | Release year. Helps matching. |
-| `ref` | no | The catalogue it came from: `provider` is `tmdb`, `openLibrary`, `appleBooks`, `rawg`, `applePodcasts` or `rss`, and `id` is that catalogue's ID as a string. Give it whenever you know it; it's the most reliable match. |
+| `ref` | no | The catalogue it came from: `provider` is `tmdb`, `openLibrary`, `appleBooks`, `rawg`, `applePodcasts`, `appleMusic` or `rss`, and `id` is that catalogue's ID as a string. Give it whenever you know it; it's the most reliable match. |
 | `artworkURL` | no | A public `https` image. Anything else is dropped. |
 | `runtimeMinutes` | no | A film's runtime, or a typical episode for TV and podcasts. |
 | `pageCount`, `seasonCount` | no | |

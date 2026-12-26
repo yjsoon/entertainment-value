@@ -1,7 +1,7 @@
 import Foundation
 
-/// The six media the app tracks. The order matches the petals on the icon,
-/// clockwise from the top.
+/// The media the app tracks. The first six match the petals on the icon,
+/// clockwise from the top; music and other come after.
 nonisolated enum MediaKind: String, CaseIterable, Codable, Hashable, Sendable, Identifiable {
     case comic
     case film
@@ -9,6 +9,11 @@ nonisolated enum MediaKind: String, CaseIterable, Codable, Hashable, Sendable, I
     case game
     case tv
     case book
+    /// Albums, mostly; a playlist or an artist works too.
+    case music
+    /// Anything else you pay for or spend time on: a course, a concert, a
+    /// puzzle subscription.
+    case other
 
     var id: String { rawValue }
 
@@ -20,6 +25,8 @@ nonisolated enum MediaKind: String, CaseIterable, Codable, Hashable, Sendable, I
         case .game: "Game"
         case .tv: "TV"
         case .book: "Book"
+        case .music: "Music"
+        case .other: "Other"
         }
     }
 
@@ -31,6 +38,8 @@ nonisolated enum MediaKind: String, CaseIterable, Codable, Hashable, Sendable, I
         case .game: "Games"
         case .tv: "TV"
         case .book: "Books"
+        case .music: "Music"
+        case .other: "Other"
         }
     }
 
@@ -42,6 +51,8 @@ nonisolated enum MediaKind: String, CaseIterable, Codable, Hashable, Sendable, I
         case .game: "gamecontroller"
         case .tv: "tv"
         case .book: "book"
+        case .music: "music.note"
+        case .other: "sparkles"
         }
     }
 
@@ -51,6 +62,26 @@ nonisolated enum MediaKind: String, CaseIterable, Codable, Hashable, Sendable, I
     /// TV and podcasts are logged an episode at a time.
     var isEpisodic: Bool { self == .tv || self == .podcast }
 
+    /// Games, music and other things are logged as sittings: a tap for
+    /// “did it today”, or a length of time.
+    var isSessional: Bool { self == .game || self == .music || self == .other }
+
+    /// Films, episodes and albums have a known length that logs count from.
+    var hasLength: Bool { self == .film || isEpisodic || self == .music }
+
+    /// What a sitting is called under a cover: “played”, “listened”.
+    var sessionWord: String {
+        switch self {
+        case .music: "listened"
+        case .other: "did it"
+        default: "played"
+        }
+    }
+
+    /// The same, as a button: “Played”, “Listened”, “Did it”.
+    var sessionButton: String {
+        sessionWord.prefix(1).uppercased() + sessionWord.dropFirst()
+    }
     /// Minutes assumed for one log when nothing better is known.
     var fallbackMinutes: Double {
         switch self {
@@ -59,6 +90,8 @@ nonisolated enum MediaKind: String, CaseIterable, Codable, Hashable, Sendable, I
         case .podcast: 45
         case .game: 60
         case .book, .comic: 60
+        case .music: 45
+        case .other: 60
         }
     }
 
@@ -70,10 +103,12 @@ nonisolated enum MediaKind: String, CaseIterable, Codable, Hashable, Sendable, I
         case .tvShow: self = .tv
         case .game: self = .game
         case .podcast: self = .podcast
+        case .music: self = .music
         }
     }
 
-    var metadataType: MetadataMediaType {
+    /// Nil for things that are only ever added by hand.
+    var metadataType: MetadataMediaType? {
         switch self {
         case .book: .book
         case .comic: .comic
@@ -81,6 +116,8 @@ nonisolated enum MediaKind: String, CaseIterable, Codable, Hashable, Sendable, I
         case .tv: .tvShow
         case .game: .game
         case .podcast: .podcast
+        case .music: .music
+        case .other: nil
         }
     }
 }

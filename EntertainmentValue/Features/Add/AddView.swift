@@ -16,7 +16,7 @@ struct AddView: View {
     @State private var isSearching = false
     @State private var manualKind = MediaKind.book
 
-    private static let searchKinds: [MediaKind] = [.film, .tv, .book, .game, .podcast]
+    private static let searchKinds: [MediaKind] = [.film, .tv, .book, .game, .podcast, .music]
 
     var body: some View {
         NavigationStack {
@@ -110,10 +110,11 @@ struct AddView: View {
 
         await withTaskGroup(of: (MediaKind, Result<[MetadataSearchResult], any Error>).self) { group in
             for kind in Self.searchKinds {
+                guard let mediaType = kind.metadataType else { continue }
                 group.addTask {
                     do {
                         let page = try await catalog.search(
-                            MetadataSearchRequest(query: text, mediaType: kind.metadataType, limit: 8)
+                            MetadataSearchRequest(query: text, mediaType: mediaType, limit: 8)
                         )
                         return (kind, .success(page.results))
                     } catch {

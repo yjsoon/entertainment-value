@@ -51,7 +51,7 @@ struct FlowerView: View {
                     Petal(color: share > 0 ? kind.color : emptyColor)
                         .frame(width: side, height: side)
                         .scaleEffect(scale(for: share) * 0.82, anchor: .center)
-                        .rotationEffect(.degrees(Double(index) * 60))
+                        .rotationEffect(.degrees(Double(index) * 360 / Double(MediaKind.allCases.count)))
                         .animation(.spring(duration: 0.4, bounce: 0.35), value: share)
                 }
             }

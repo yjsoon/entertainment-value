@@ -185,11 +185,19 @@ struct Library {
             try delete(existing)
             return nil
         }
-        let minutes = item.kind.isPaged ? ReadingMath.plainReadMinutes : item.kind.fallbackMinutes
+        let (minutes, source) = plainTapMinutes(for: item)
         let kind: LogKind = item.kind.isPaged ? .progress : .session
-        let log = makeLog(item, kind: kind, on: day, minutes: minutes, source: .estimated)
+        let log = makeLog(item, kind: kind, on: day, minutes: minutes, source: source)
         try touch(item, logged: day)
         return log
+    }
+
+    /// A one-tap day: a plain read, a typical sitting, or one play of an
+    /// album whose length is known.
+    private func plainTapMinutes(for item: Item) -> (Double, DurationSource) {
+        if item.kind.isPaged { return (ReadingMath.plainReadMinutes, .estimated) }
+        if item.kind == .music, let runtime = item.runtimeMinutes, runtime > 0 { return (Double(runtime), .derived) }
+        return (item.kind.fallbackMinutes, .estimated)
     }
 
     /// True when a day's log holds nothing but a one-tap "read" or "played".
@@ -308,7 +316,7 @@ struct Library {
             log.percent = 100
             log.page = item.pageCount
             log.durationSource = .estimated
-        case .tv, .podcast, .game:
+        case .tv, .podcast, .game, .music, .other:
             // The hours are already in the episode and session days.
             break
         }
@@ -669,8 +677,8 @@ struct Library {
                 )), .estimated)
             }
             return (ReadingMath.plainReadMinutes, .estimated)
-        case .game:
-            return (log.kind == .finished ? 0 : item.kind.fallbackMinutes, .estimated)
+        case .game, .music, .other:
+            return log.kind == .finished ? (0, .estimated) : plainTapMinutes(for: item)
         }
     }
 
@@ -736,7 +744,7 @@ struct Library {
                 log.durationSource = .estimated
             case .tv, .podcast:
                 if log.count > 0 { log.kind = .episode } else { detach(log) }
-            case .game:
+            case .game, .music, .other:
                 log.kind = .session
             }
             if item.status != .shelved { item.status = .active }
@@ -1062,7 +1070,11 @@ struct Library {
                         ))
                     }
                 }
-            case .game:
+            case .music:
+                // A plain listen follows the album's length.
+                guard !timed, log.kind != .finished else { continue }
+                (log.minutes, log.durationSource) = plainTapMinutes(for: item)
+            case .game, .other:
                 continue
             }
         }

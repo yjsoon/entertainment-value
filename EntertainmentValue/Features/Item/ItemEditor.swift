@@ -45,7 +45,7 @@ struct ItemEditor: View {
                 topBar
                 header
                 if item.hasKnownKind, item.kind.isPaged { progressCard }
-                if item.hasKnownKind, item.kind == .film || item.kind.isEpisodic { lengthCard }
+                if item.hasKnownKind, item.kind.hasLength { lengthCard }
                 sourceCard
                 statusCard
                 historyCard
@@ -203,7 +203,7 @@ struct ItemEditor: View {
     }
 
     private var lengthCard: some View {
-        Card(title: item.kind == .film ? "Running time" : "Typical episode") {
+        Card(title: item.kind == .film ? "Running time" : item.kind == .music ? "Album length" : "Typical episode") {
             HStack {
                 TextField("Minutes", text: $lengthText)
                     .keyboardType(.numberPad)
@@ -327,6 +327,8 @@ struct ItemEditor: View {
         case .book, .comic: "Reading"
         case .film, .tv: "Watching"
         case .game: "Playing"
+        case .music: "Listening"
+        case .other: "Doing"
         case .podcast: "Listening"
         }
     }
@@ -390,7 +392,7 @@ struct ItemEditor: View {
     private func rowDetail(_ log: Log) -> String {
         let text = detail(log)
         // A timed game session already says how long.
-        let timeShown = item.kind == .game && log.durationSource == .measured && log.kind != .finished
+        let timeShown = item.kind.isSessional && log.durationSource == .measured && log.kind != .finished
         guard !log.backdated, log.minutes > 0, !timeShown else { return text }
         let time = log.minutes.hoursLabel(guessed: log.durationSource == .estimated)
         return text.isEmpty ? time : "\(text) \u{00B7} \(time)"
@@ -407,7 +409,7 @@ struct ItemEditor: View {
             previousPage: item.page(before: log.date),
             minutes: log.minutes,
             measured: log.durationSource == .measured
-        ) ?? (item.kind == .film ? "watched some" : item.kind == .game ? "played" : "")
+        ) ?? (item.kind == .film ? "watched some" : item.kind.isSessional ? item.kind.sessionWord : "")
     }
 
     private func load() {
@@ -465,7 +467,7 @@ struct ItemEditor: View {
                     try library.setLengths(runtime: item.runtimeMinutes, pageCount: pages, for: item)
                     if mode != item.progressMode { try library.setProgressMode(mode, for: item) }
                 }
-                if item.kind == .film || item.kind.isEpisodic {
+                if item.kind.hasLength {
                     let runtime = Int(lengthText.trimmingCharacters(in: .whitespaces)).flatMap { $0 > 0 ? $0 : nil }
                     try library.setLengths(runtime: runtime, pageCount: item.pageCount, for: item)
                 }

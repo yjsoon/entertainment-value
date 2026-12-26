@@ -7,6 +7,7 @@ nonisolated enum MetadataMediaType: String, CaseIterable, Codable, Sendable {
     case tvShow
     case game
     case podcast
+    case music
 }
 
 nonisolated enum MetadataProviderID: String, CaseIterable, Codable, Sendable {
@@ -16,6 +17,7 @@ nonisolated enum MetadataProviderID: String, CaseIterable, Codable, Sendable {
     case rawg
     case applePodcasts
     case rss
+    case appleMusic
 
     var displayName: String {
         switch self {
@@ -25,6 +27,7 @@ nonisolated enum MetadataProviderID: String, CaseIterable, Codable, Sendable {
         case .rawg: "RAWG"
         case .applePodcasts: "Apple Podcasts"
         case .rss: "Podcast feed"
+        case .appleMusic: "Apple Music"
         }
     }
 }
@@ -113,6 +116,16 @@ nonisolated struct MetadataSearchResult: Identifiable, Hashable, Codable, Sendab
     let seasonCount: Int?
     let episodeCount: Int?
     let platformNames: [String]
+
+    func with(durationMinutes: Int?) -> MetadataSearchResult {
+        MetadataSearchResult(
+            id: id, mediaType: mediaType, title: title, subtitle: subtitle, creators: creators,
+            overview: overview, releaseYear: releaseYear, coverImageURL: coverImageURL,
+            thumbnailImageURL: thumbnailImageURL, sourceURL: sourceURL, feedURL: feedURL,
+            genres: genres, pageCount: pageCount, durationMinutes: durationMinutes,
+            seasonCount: seasonCount, episodeCount: episodeCount, platformNames: platformNames
+        )
+    }
 }
 
 nonisolated struct MetadataSearchPage: Hashable, Codable, Sendable {

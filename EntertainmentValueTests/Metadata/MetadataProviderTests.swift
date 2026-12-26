@@ -200,6 +200,35 @@ struct MetadataProviderTests {
         #expect(queryItems?.contains(URLQueryItem(name: "q", value: "trending_z_score:{0 TO *]")) == true)
     }
 
+    @Test("Apple Music finds albums and adds up their tracks for the length")
+    func appleMusicAlbum() async throws {
+        let json = """
+        {"resultCount": 3, "results": [
+          {"wrapperType": "collection", "collectionId": 1500, "collectionName": "Blue Lines",
+           "artistName": "Massive Attack", "releaseDate": "1991-04-08T07:00:00Z",
+           "artworkUrl100": "https://is1-ssl.mzstatic.com/image/thumb/a/100x100bb.jpg",
+           "primaryGenreName": "Electronic", "trackCount": 2},
+          {"wrapperType": "track", "collectionId": 1500, "trackTimeMillis": 300000},
+          {"wrapperType": "track", "collectionId": 1500, "trackTimeMillis": 1500000}
+        ]}
+        """
+        let client = FixtureHTTPClient(data: Data(json.utf8))
+        let provider = AppleMusicMetadataProvider(httpClient: client)
+        let page = try await provider.search(MetadataSearchRequest(query: "Blue Lines", mediaType: .music))
+        // Tracks are not albums.
+        #expect(page.results.count == 1)
+        let album = try #require(page.results.first)
+        #expect(album.title == "Blue Lines")
+        #expect(album.creators == ["Massive Attack"])
+        #expect(album.releaseYear == 1991)
+        #expect(album.coverImageURL?.path.contains("600x600") == true)
+        #expect(album.durationMinutes == nil)
+
+        let details = try await provider.details(for: album)
+        #expect(details.result.durationMinutes == 30)
+        #expect(MediaKind(metadataType: details.result.mediaType) == .music)
+    }
+
     @Test("Apple Books maps Joanna Stern metadata and artwork")
     func appleBooksSearch() async throws {
         let client = FixtureHTTPClient(data: appleBooksFixture)
