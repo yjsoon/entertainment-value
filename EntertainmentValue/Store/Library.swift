@@ -132,10 +132,11 @@ struct Library {
     func setLengths(runtime: Int?, pageCount: Int?, for item: Item) throws {
         try requireKnownKind(item)
         let changed = item.runtimeMinutes != runtime || item.pageCount != pageCount
+        let oldPlainMinutes = plainTapMinutes(for: item).0
         item.runtimeMinutes = runtime
         item.pageCount = pageCount
         item.updatedAt = now()
-        if changed { rederiveMinutes(of: item) }
+        if changed { rederiveMinutes(of: item, oldPlainMinutes: oldPlainMinutes) }
         try saveIfNeeded()
     }
 
@@ -1033,7 +1034,7 @@ struct Library {
 
     /// Works out every guessed length again after the running time or page
     /// count changed. Timed sessions and part-watches keep what you said.
-    private func rederiveMinutes(of item: Item) {
+    private func rederiveMinutes(of item: Item, oldPlainMinutes: Double) {
         let runtime = item.runtimeMinutes.map(Double.init)
         let pageCount = item.pageCount.flatMap { $0 > 0 ? $0 : nil }
         for log in item.dayLogs {
@@ -1071,8 +1072,9 @@ struct Library {
                     }
                 }
             case .music:
-                // A plain listen follows the album's length.
-                guard !timed, log.kind != .finished else { continue }
+                // A whole-album listen, or a finish that folded one in,
+                // follows the album's length. Other times keep what was said.
+                guard !timed, abs(log.minutes - oldPlainMinutes) < 0.5 else { continue }
                 (log.minutes, log.durationSource) = plainTapMinutes(for: item)
             case .game, .other:
                 continue
@@ -1200,6 +1202,8 @@ struct Library {
     }
 
     private func lastUsedService(for kind: MediaKind, excluding itemID: UUID, before day: Date) -> UUID? {
+        // Other is a catch-all, so one class says nothing about the next.
+        guard kind != .other else { return nil }
         let end = calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: day)) ?? day
         var descriptor = FetchDescriptor<Log>(
             predicate: #Predicate { $0.serviceID != nil && $0.date < end },

@@ -227,6 +227,14 @@ struct MetadataProviderTests {
         let details = try await provider.details(for: album)
         #expect(details.result.durationMinutes == 30)
         #expect(MediaKind(metadataType: details.result.mediaType) == .music)
+        let lookup = try #require(await client.request(at: 1))
+        let url = try #require(lookup.url)
+        #expect(url.path.hasSuffix("/lookup"))
+        let queryItems = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
+        #expect(queryItems.contains(URLQueryItem(name: "id", value: "1500")))
+        #expect(queryItems.contains(URLQueryItem(name: "entity", value: "song")))
+        // Without a limit, lookup stops at 50 tracks.
+        #expect(queryItems.contains(URLQueryItem(name: "limit", value: "200")))
     }
 
     @Test("Apple Books maps Joanna Stern metadata and artwork")

@@ -50,6 +50,8 @@ struct FlowerView: View {
                     let share = shares[kind] ?? 0
                     Petal(color: share > 0 ? kind.color : emptyColor)
                         .frame(width: side, height: side)
+                        // Petals were drawn for six; narrow them so more still fit.
+                        .scaleEffect(x: 6 / Double(MediaKind.allCases.count), y: 1, anchor: .center)
                         .scaleEffect(scale(for: share) * 0.82, anchor: .center)
                         .rotationEffect(.degrees(Double(index) * 360 / Double(MediaKind.allCases.count)))
                         .animation(.spring(duration: 0.4, bounce: 0.35), value: share)

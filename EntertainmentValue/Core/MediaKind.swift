@@ -74,7 +74,7 @@ nonisolated enum MediaKind: String, CaseIterable, Codable, Hashable, Sendable, I
         switch self {
         case .music: "listened"
         case .other: "did it"
-        default: "played"
+        case .film, .tv, .podcast, .book, .comic, .game: "played"
         }
     }
 

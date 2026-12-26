@@ -884,16 +884,34 @@ struct LibraryTests {
 
     @Test("A listen counts the album's length, and follows it when the length changes")
     func musicListen() throws {
-        let album = insert(Item(kind: .music, title: "Blue Lines", runtimeMinutes: 45, status: .active))
+        let album = insert(Item(kind: .music, title: "Blue Lines", runtimeMinutes: 38, status: .active))
         let log = try #require(try library.toggleDay(album))
-        #expect(log.minutes == 45)
+        #expect(log.minutes == 38)
         #expect(log.durationSource == .derived)
         #expect(LogDetail.short(kind: .music, logKind: log.kind, count: log.count, percent: nil, page: nil, minutes: log.minutes, measured: false) == "listened")
+        // A part-listen from an agent keeps its time when the length changes.
+        let yesterday = Calendar.current.date(byAdding: .day, value: -1, to: today)!
+        let part = try library.record(
+            LogEntry(day: yesterday, kind: .session, minutes: 12, durationSource: .estimated),
+            for: album, paid: .unknown, by: .agent
+        )
         try library.setLengths(runtime: 52, pageCount: nil, for: album)
         #expect(log.minutes == 52)
+        #expect(part.minutes == 12)
         // A second tap takes the day back.
         #expect(try library.toggleDay(album) == nil)
-        #expect(album.logs?.isEmpty ?? true)
+        #expect(album.logs?.map(\.minutes) == [12])
+    }
+
+    @Test("Finishing an album the day you listened follows a later length")
+    func musicFinishFollowsLength() throws {
+        let album = insert(Item(kind: .music, title: "Blue Lines", status: .active))
+        _ = try library.toggleDay(album)
+        let finish = try library.finish(album)
+        #expect(finish.minutes == 45)
+        try library.setLengths(runtime: 38, pageCount: nil, for: album)
+        #expect(finish.minutes == 38)
+        #expect(finish.durationSource == .derived)
     }
 
     @Test("Other things log like a game, and a timed session stays")

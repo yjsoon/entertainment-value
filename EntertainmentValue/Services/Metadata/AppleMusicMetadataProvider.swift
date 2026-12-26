@@ -48,6 +48,8 @@ nonisolated struct AppleMusicMetadataProvider: MetadataProvider {
                 queryItems: [
                     URLQueryItem(name: "id", value: result.id.externalID),
                     URLQueryItem(name: "entity", value: "song"),
+                    // Lookup stops at 50 tracks unless asked for more.
+                    URLQueryItem(name: "limit", value: "200"),
                 ]
             )
         )

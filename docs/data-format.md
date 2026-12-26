@@ -110,7 +110,7 @@ A file may list a service only to point at one you already have: `{ "id": "…",
 | `year` | no | Release year. Helps matching. |
 | `ref` | no | The catalogue it came from: `provider` is `tmdb`, `openLibrary`, `appleBooks`, `rawg`, `applePodcasts`, `appleMusic` or `rss`, and `id` is that catalogue's ID as a string. Give it whenever you know it; it's the most reliable match. |
 | `artworkURL` | no | A public `https` image. Anything else is dropped. |
-| `runtimeMinutes` | no | A film's runtime, or a typical episode for TV and podcasts. |
+| `runtimeMinutes` | no | A film's runtime, a typical episode for TV and podcasts, or an album's length. |
 | `pageCount`, `seasonCount` | no | |
 | `progressMode` | no | Books and comics only: `read` (just "read"), `percent` or `pages`. Default `percent`. |
 | `status` | no | `planned`, `active`, `finished` or `shelved`. The app works status out from the logs, so this only counts for an item with no logs, or for `shelved`. |
@@ -153,7 +153,7 @@ A log is one item on one day.
 |---|---|---|
 | `id` | yes | Stable ID. |
 | `day` | yes | The day it happened. |
-| `kind` | yes | `episode` (TV and podcasts), `progress` (reading), `session` (playing, or part of a film) or `finished`. |
+| `kind` | yes | `episode` (TV and podcasts), `progress` (reading), `session` (playing, listening to an album, anything under `other`, or part of a film) or `finished`. |
 | `count` | no | Episodes that day. Default `1`; `0` on a finish that adds no episodes. |
 | `season`, `episode` | no | The last episode reached that day. |
 | `page` | no | Books in pages: the page reached. |
@@ -168,7 +168,7 @@ A log is one item on one day.
 | `paid` | no | Who paid for this day. Defaults to the item's `paid`. |
 | `at` | export only | The moment it was logged. |
 
-For a typical length, the app uses 110 minutes a film, 45 an episode, 60 a gaming session, 30 a plain "read", and reading speeds of 40 pages an hour for books and 120 for comics.
+For a typical length, the app uses 110 minutes a film, 45 an episode, 60 a gaming session or anything under `other`, the album's length for a listen (45 if unknown), 30 a plain "read", and reading speeds of 40 pages an hour for books and 120 for comics.
 
 ### Who paid
 
