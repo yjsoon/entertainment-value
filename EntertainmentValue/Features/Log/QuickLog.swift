@@ -220,7 +220,7 @@ struct QuickLog: View {
             if log?.kind == .finished { holding = item } else { perform(.episodes(1), on: item) }
         case .film:
             perform(.watched, on: item)
-        case .game:
+        case .game, .music, .other:
             if let log, !Library.isPlainTap(log) { holding = item } else { perform(.toggle, on: item) }
         case .book, .comic:
             if log?.kind == .finished {
@@ -482,9 +482,9 @@ struct QuickCover: View {
             return log?.kind == .finished ? opensSheet : "Logs one episode"
         case .film:
             return log?.kind == .finished ? "Opens the rating" : "Logs it as watched"
-        case .game:
+        case .game, .music, .other:
             if richer { return opensSheet }
-            return log == nil ? "Logs that you played" : "Removes this day"
+            return log == nil ? "Logs that you \(item.kind.sessionWord)" : "Removes this day"
         case .book, .comic:
             if log?.kind == .finished { return opensSheet }
             switch item.progressMode {

@@ -615,7 +615,7 @@ struct LibraryTests {
     @Test("A medium from a newer version is never logged or rewritten")
     func unknownKind() throws {
         let item = insert(Item(kind: .film, title: "Blue"))
-        item.kindRaw = "music"
+        item.kindRaw = "audiobook"
         #expect(throws: Library.LibraryError.self) { try library.toggleDay(item) }
         #expect(throws: Library.LibraryError.self) {
             try library.record(LogEntry(day: today, kind: .session), for: item, paid: .unknown, by: .agent)
@@ -623,7 +623,7 @@ struct LibraryTests {
         #expect(throws: Library.LibraryError.self) {
             try library.setLengths(runtime: 120, pageCount: nil, for: item)
         }
-        #expect(item.kindRaw == "music")
+        #expect(item.kindRaw == "audiobook")
         #expect(item.logs?.isEmpty ?? true)
 
         try library.rename(item, to: "Blue Album")
@@ -635,7 +635,7 @@ struct LibraryTests {
         try library.setStatus(.finished, for: item)
         #expect(item.status == .finished)
         #expect(item.logs?.isEmpty ?? true)
-        #expect(item.kindRaw == "music")
+        #expect(item.kindRaw == "audiobook")
     }
 
     @Test("A past finish lands on its day and only finishes when nothing came later")
@@ -878,6 +878,63 @@ struct LibraryTests {
         try library.setPaid(.service(hbo.id), for: show, filling: MonthKey(early.date).interval())
         #expect(early.paid == .service(hbo.id, guessed: false))
         #expect(late.paid == .unknown)
+    }
+
+    // MARK: Music and other
+
+    @Test("A listen counts the album's length, and follows it when the length changes")
+    func musicListen() throws {
+        let album = insert(Item(kind: .music, title: "Blue Lines", runtimeMinutes: 38, status: .active))
+        let log = try #require(try library.toggleDay(album))
+        #expect(log.minutes == 38)
+        #expect(log.durationSource == .derived)
+        #expect(LogDetail.short(kind: .music, logKind: log.kind, count: log.count, percent: nil, page: nil, minutes: log.minutes, measured: false) == "listened")
+        // A part-listen from an agent keeps its time when the length changes.
+        let yesterday = Calendar.current.date(byAdding: .day, value: -1, to: today)!
+        let part = try library.record(
+            LogEntry(day: yesterday, kind: .session, minutes: 12, durationSource: .estimated),
+            for: album, paid: .unknown, by: .agent
+        )
+        try library.setLengths(runtime: 52, pageCount: nil, for: album)
+        #expect(log.minutes == 52)
+        #expect(part.minutes == 12)
+        // Passing through its length doesn't capture it either.
+        try library.setLengths(runtime: 12, pageCount: nil, for: album)
+        try library.setLengths(runtime: 52, pageCount: nil, for: album)
+        #expect(part.minutes == 12)
+        #expect(part.durationSource == .estimated)
+        // A second tap takes the day back.
+        #expect(try library.toggleDay(album) == nil)
+        #expect(album.logs?.map(\.minutes) == [12])
+    }
+
+    @Test("Finishing an album the day you listened follows a later length")
+    func musicFinishFollowsLength() throws {
+        let album = insert(Item(kind: .music, title: "Blue Lines", status: .active))
+        _ = try library.toggleDay(album)
+        let before = library.dayState(of: album)
+        let finish = try library.finish(album)
+        #expect(finish.minutes == 45)
+        try library.setLengths(runtime: 38, pageCount: nil, for: album)
+        #expect(finish.minutes == 38)
+        #expect(finish.durationSource == .derived)
+        // Undoing the finish keeps the new length, not the old guess.
+        try library.undoFinish(finish, restoring: before)
+        #expect(finish.kind == .session)
+        #expect(finish.minutes == 38)
+        #expect(finish.durationSource == .derived)
+    }
+
+    @Test("Other things log like a game, and a timed session stays")
+    func otherSession() throws {
+        let other = insert(Item(kind: .other, title: "Pottery class", status: .active))
+        let tap = try #require(try library.toggleDay(other))
+        #expect(tap.minutes == 60)
+        #expect(tap.durationSource == .estimated)
+        let timed = try library.logSession(on: other, minutes: 120)
+        #expect(timed.minutes == 120)
+        #expect(timed.durationSource == .measured)
+        #expect(LogDetail.short(kind: .other, logKind: .session, count: 1, percent: nil, page: nil, minutes: 120, measured: true) == "did it 2h")
     }
 
     // MARK: Services

@@ -106,6 +106,21 @@ enum DemoData {
         let sinners = item(.film, "Sinners", creator: "Ryan Coogler", year: 2025, runtime: 137, status: .active, service: netflix, guessed: true)
         sinners.lastActivityAt = day(2, hour: 18)
 
+        // An album on Spotify, played through most evenings.
+        let album = item(
+            .music, "Blue Lines", creator: "Massive Attack", year: 1991, runtime: 45, status: .active,
+            service: spotify
+        )
+        for daysAgo in [13, 10, 7, 2] {
+            log(album, .session, day(daysAgo, hour: 19), minutes: 45, .derived)
+        }
+
+        // Something else: a pottery class, timed.
+        let pottery = item(.other, "Pottery class", status: .active, free: .gift)
+        for daysAgo in [12, 5] {
+            log(pottery, .session, day(daysAgo, hour: 10), minutes: 120, .measured)
+        }
+
         // Finished this month
         let glassOnion = item(.film, "Glass Onion", creator: "Rian Johnson", year: 2022, runtime: 139, status: .finished, service: netflix)
         log(glassOnion, .finished, day(13), minutes: 139, .derived, rating: 4,

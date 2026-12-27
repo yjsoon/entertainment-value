@@ -64,6 +64,8 @@ struct SourcePrompt: View {
         case .film, .tv: "watching"
         case .book, .comic: "reading"
         case .game: "playing"
+        case .music: "listening to"
+        case .other: "spending time on"
         case .podcast: "listening to"
         }
     }

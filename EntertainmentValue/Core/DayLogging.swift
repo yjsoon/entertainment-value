@@ -98,7 +98,7 @@ nonisolated enum LogDetail {
                 parts.append("read")
             }
         }
-        if kind == .game, measured, logKind != .finished { parts.append(minutes.hoursLabel) }
+        if kind.isSessional, measured, logKind != .finished { parts.append(minutes.hoursLabel) }
         if logKind == .finished { parts.append("finished") }
         return parts.isEmpty ? nil : parts.joined(separator: ", ")
     }
@@ -126,8 +126,8 @@ nonisolated enum LogDetail {
             if let percent { return "\u{2192} \(Self.percent(percent))" }
             if let page { return "\u{2192} p. \(page)" }
             return "read"
-        case .game:
-            return measured ? "played \(minutes.hoursLabel)" : "played"
+        case .game, .music, .other:
+            return measured ? "\(kind.sessionWord) \(minutes.hoursLabel)" : kind.sessionWord
         case .film:
             return "watched some"
         }
