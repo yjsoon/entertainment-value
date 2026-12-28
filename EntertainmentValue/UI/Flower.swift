@@ -1,8 +1,9 @@
 import SwiftUI
 
 /// One petal from the icon: a rounded pentagon pointing at the centre, drawn
-/// in a 1024-point square with its tip just above the middle.
-struct PetalShape: Shape {
+/// in a 1024-point square with its tip just above the middle. `Shape` is not
+/// main-actor isolated, so the shape must not be either.
+nonisolated struct PetalShape: Shape {
     func path(in rect: CGRect) -> Path {
         let points: [CGPoint] = [
             CGPoint(x: 512, y: 418),
