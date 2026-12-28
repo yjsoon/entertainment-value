@@ -1,6 +1,6 @@
 # TestFlight
 
-Entertainment Value ships to TestFlight the same way as Halation: one Xcode Cloud workflow, **Daily TestFlight**, builds `main` and uploads it under the Tinkertanker team.
+Entertainment Value ships to TestFlight the same way as Halation: one Xcode Cloud workflow, **Daily TestFlight**, builds `main` and uploads it to app `Entertainment Value` (App Store Connect app `6853148579`) under the Tinkertanker team.
 
 | Setting | Value |
 |---|---|
@@ -42,9 +42,9 @@ The API does not expose Xcode Cloud post-actions or environment variables, so th
 The App Store Connect API cannot create an app record, an Xcode Cloud product or repository access, so these steps need YJ. The bundle ID is already registered.
 
 1. Merge this setup to `main`. The workflow builds `main`, and Xcode reads the bundle ID from the project it has open.
-2. In App Store Connect, **Apps > + > New App**: iOS, name of YJ's choice, primary language English (U.K.), bundle ID `com.tinkertanker.entertainment-value`, SKU `entertainment-value`, full access.
+2. The app record exists: `Entertainment Value`, app `6853148579`, English (U.K.), SKU `entertainment-value`, full access.
 3. In Xcode 26.6 or newer, open `EntertainmentValue.xcodeproj` from `main`, choose **Integrate > Create Workflow…**, select the `EntertainmentValue` app with team Tinkertanker, and grant Xcode Cloud access to `yjsoon/entertainment-value` when asked. On GitHub, add it to the Xcode Cloud app's selected repositories and keep `yjsoon/halation` there. Finish with **Close**, not **Start First Build**, then disable the **Default** workflow Xcode created, because it builds on every push.
-4. Run `bun scripts/xcode-cloud-workflow.ts --apply` with a Tinkertanker key and the `BETA_*` values. It stops with `blocked:` until steps 2 and 3 are done. It creates both groups, so don't create them by hand: an internal group made without access to all builds stops the script. This turns on the daily build at 03:00, so run it only when the app is ready for testers, and do step 5 straight after.
+4. Run `bun scripts/xcode-cloud-workflow.ts --apply` with a Tinkertanker key and the `BETA_*` values. It stops with `blocked:` until step 3 is done. It creates both groups, so don't create them by hand: an internal group made without access to all builds stops the script. This turns on the daily build at 03:00, so run it only when the app is ready for testers, and do step 5 straight after.
 5. In App Store Connect (**Xcode Cloud > Manage Workflows**), edit **Daily TestFlight**: add the secret environment variables `TMDB_READ_ACCESS_TOKEN` and `RAWG_API_KEY`, and under **Post-Actions** add **TestFlight External Testing** with the group `EVal Public`.
 6. Add internal testers, starting with YJ, to `EVal Internal`.
 7. Once the first build is in TestFlight, run the script with `--apply` again to turn on the public link.
