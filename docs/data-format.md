@@ -9,7 +9,7 @@ A file is plain JSON, UTF-8, saved with a `.json` extension. You open it in the 
 - **Import only adds and fills in.** It never deletes an item, a log, a service or a purchase, and never clears a value you already have.
 - **Importing the same file twice changes nothing the second time.** Everything carries a stable `id`, and the matching rules below are written so a re-run finds what the first run made.
 - **One log per item per day.** A second log for the same item on the same day is merged into the first, not added beside it.
-- **Unknown values are refused, not guessed.** An item whose `kind` the app doesn't know (say `"music"`) is skipped and listed in the preview. It is never stored as a film.
+- **Unknown values are refused, not guessed.** An item whose `kind` the app doesn't know (say `"audiobook"`) is skipped and listed in the preview. It is never stored as a film.
 - **Every hour says how it was worked out.** Real timings (Steam playtime, Kindle, Overcast) are `measured`. Hours from a runtime or page count are `derived`. Typical lengths, and anything carried over from Sofa, are `estimated`.
 - **Every imported log says who paid for it.** The app's habit of linking a log to the service you used last is switched off for imports, so a file can't quietly put a year of watching on the wrong subscription.
 
@@ -104,13 +104,13 @@ A file may list a service only to point at one you already have: `{ "id": "…",
 | Field | Required | Meaning |
 |---|---|---|
 | `id` | yes | Stable ID, as above. |
-| `kind` | yes | `film`, `tv`, `book`, `comic`, `game` or `podcast`. Anything else is refused. |
+| `kind` | yes | `film`, `tv`, `book`, `comic`, `game`, `podcast`, `music` or `other`. Anything else is refused. `music` is usually an album; `other` is anything that fits nowhere else. Older versions of the app refuse `music` and `other`. |
 | `title` | yes | |
 | `creator` | no | Author, director, studio or host. |
 | `year` | no | Release year. Helps matching. |
-| `ref` | no | The catalogue it came from: `provider` is `tmdb`, `openLibrary`, `appleBooks`, `rawg`, `applePodcasts` or `rss`, and `id` is that catalogue's ID as a string. Give it whenever you know it; it's the most reliable match. |
+| `ref` | no | The catalogue it came from: `provider` is `tmdb`, `openLibrary`, `appleBooks`, `rawg`, `applePodcasts`, `appleMusic` or `rss`, and `id` is that catalogue's ID as a string. Give it whenever you know it; it's the most reliable match. |
 | `artworkURL` | no | A public `https` image. Anything else is dropped. |
-| `runtimeMinutes` | no | A film's runtime, or a typical episode for TV and podcasts. |
+| `runtimeMinutes` | no | A film's runtime, a typical episode for TV and podcasts, or an album's length. |
 | `pageCount`, `seasonCount` | no | |
 | `progressMode` | no | Books and comics only: `read` (just "read"), `percent` or `pages`. Default `percent`. |
 | `status` | no | `planned`, `active`, `finished` or `shelved`. The app works status out from the logs, so this only counts for an item with no logs, or for `shelved`. |
@@ -153,7 +153,7 @@ A log is one item on one day.
 |---|---|---|
 | `id` | yes | Stable ID. |
 | `day` | yes | The day it happened. |
-| `kind` | yes | `episode` (TV and podcasts), `progress` (reading), `session` (playing, or part of a film) or `finished`. |
+| `kind` | yes | `episode` (TV and podcasts), `progress` (reading), `session` (playing, listening to an album, anything under `other`, or part of a film) or `finished`. |
 | `count` | no | Episodes that day. Default `1`; `0` on a finish that adds no episodes. |
 | `season`, `episode` | no | The last episode reached that day. |
 | `page` | no | Books in pages: the page reached. |
@@ -168,7 +168,7 @@ A log is one item on one day.
 | `paid` | no | Who paid for this day. Defaults to the item's `paid`. |
 | `at` | export only | The moment it was logged. |
 
-For a typical length, the app uses 110 minutes a film, 45 an episode, 60 a gaming session, 30 a plain "read", and reading speeds of 40 pages an hour for books and 120 for comics.
+For a typical length, the app uses 110 minutes a film, 45 an episode, 60 a gaming session or anything under `other`, the album's length for a listen (45 if unknown), 30 a plain "read", and reading speeds of 40 pages an hour for books and 120 for comics.
 
 ### Who paid
 

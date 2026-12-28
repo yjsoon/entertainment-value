@@ -122,7 +122,7 @@ struct RecapView: View {
         VStack(spacing: 10) {
             FlowerView(shares: MonthFlower.shares(logs))
                 .frame(width: 150, height: 150)
-            Text(summary.minutes.hoursLabel)
+            Text(summary.minutes.hoursLabel(guessed: summary.isMostlyEstimated))
                 .font(.largeTitle.weight(.heavy))
             Text(recap.daysLogged == 1 ? "on 1 day" : "across \(recap.daysLogged) days")
                 .font(.subheadline)
@@ -251,7 +251,7 @@ struct RecapView: View {
                         Text("\(summary.subscriptionsMostlyEstimated ? "About " : "")\(perHour.money()) an hour on subscriptions")
                             .font(.title3.weight(.bold))
                     }
-                    Text("\(summary.subscriptionSpend.money()) on subscriptions, \(summary.subscriptionMinutes.hoursLabel) of use.")
+                    Text("\(summary.subscriptionSpend.money()) on subscriptions, \(summary.subscriptionMinutes.hoursLabel(guessed: summary.subscriptionsMostlyEstimated)) of use.")
                         .font(.subheadline)
                         .foregroundStyle(Theme.onInkMuted)
                     if let best, let name = byID[best.serviceID], let rate = best.costPerHour {

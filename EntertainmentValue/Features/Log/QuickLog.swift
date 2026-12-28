@@ -56,6 +56,10 @@ struct QuickLog: View {
     /// Opened once the hold sheet has gone, since one sheet can't open over
     /// another.
     @State private var afterHold: AfterHold?
+    /// Something just logged for the first time with nobody saying where
+    /// it's from. Asked once the other sheets have gone.
+    @State private var askingSource: Item?
+    @State private var pendingSource: Item?
     @State private var tapCount = 0
 
     private enum AfterHold {
@@ -149,8 +153,11 @@ struct QuickLog: View {
         .sheet(item: $holding, onDismiss: openAfterHold) { item in
             HoldSheet(item: item, day: day, errorMessage: $errorMessage) { perform($0, on: item) }
         }
-        .sheet(item: $ratingTarget) { target in
+        .sheet(item: $ratingTarget, onDismiss: askPendingSource) { target in
             RatingSheet(log: target.log, onUndo: { undoFinish(target) })
+        }
+        .sheet(item: $askingSource) { item in
+            SourcePrompt(item: item, day: day)
         }
         .sheet(item: $editing) { item in
             ItemEditor(item: item)
@@ -199,6 +206,7 @@ struct QuickLog: View {
 
     private var isPresenting: Bool {
         holding != nil || afterHold != nil || ratingTarget != nil || editing != nil || errorMessage != nil
+            || askingSource != nil || pendingSource != nil
     }
 
     /// One tap logs once: another episode, another 5% or 20 pages, "played"
@@ -212,7 +220,7 @@ struct QuickLog: View {
             if log?.kind == .finished { holding = item } else { perform(.episodes(1), on: item) }
         case .film:
             perform(.watched, on: item)
-        case .game:
+        case .game, .music, .other:
             if let log, !Library.isPlainTap(log) { holding = item } else { perform(.toggle, on: item) }
         case .book, .comic:
             if log?.kind == .finished {
@@ -228,6 +236,7 @@ struct QuickLog: View {
     private func perform(_ action: QuickAction, on item: Item) {
         // How the day stood before this tap, so a finish can be undone to it.
         let before = library.dayState(of: item, on: day)
+        let hadNoDays = item.dayLogs.isEmpty
         do {
             switch action {
             case let .episodes(delta):
@@ -272,6 +281,11 @@ struct QuickLog: View {
                 return
             }
             tapCount += 1
+            // Only the action that made the item's first day asks; later
+            // taps that day, and "Not sure", leave it be.
+            if hadNoDays, item.dayLogs.count == 1 {
+                askSourceIfFirst(item)
+            }
         } catch {
             errorMessage = error.localizedDescription
         }
@@ -293,13 +307,36 @@ struct QuickLog: View {
     private func openAfterHold() {
         switch afterHold {
         case let .rating(target): ratingTarget = target
-        case let .edit(item): editing = item
-        case nil: break
+        case let .edit(item):
+            editing = item
+            pendingSource = nil
+        case nil: askPendingSource()
         }
         afterHold = nil
     }
 
+    /// After the first day logged on something, asks where it's from unless
+    /// someone has already said.
+    private func askSourceIfFirst(_ item: Item) {
+        guard item.hasKnownKind else { return }
+        guard item.paid == .unknown || item.paid.guessed else { return }
+        if holding != nil || ratingTarget != nil || afterHold != nil {
+            pendingSource = item
+        } else {
+            askingSource = item
+        }
+    }
+
+    private func askPendingSource() {
+        guard let item = pendingSource else { return }
+        pendingSource = nil
+        // Undoing the finish may have taken the day away again.
+        if item.dayLogs.count == 1 { askingSource = item }
+    }
+
     private func undoFinish(_ target: RatingTarget) {
+        // Undoing the finish that made the first day takes the question back too.
+        pendingSource = nil
         do { try library.undoFinish(target.log, restoring: target.before) } catch { errorMessage = error.localizedDescription }
     }
 
@@ -445,9 +482,9 @@ struct QuickCover: View {
             return log?.kind == .finished ? opensSheet : "Logs one episode"
         case .film:
             return log?.kind == .finished ? "Opens the rating" : "Logs it as watched"
-        case .game:
+        case .game, .music, .other:
             if richer { return opensSheet }
-            return log == nil ? "Logs that you played" : "Removes this day"
+            return log == nil ? "Logs that you \(item.kind.sessionWord)" : "Removes this day"
         case .book, .comic:
             if log?.kind == .finished { return opensSheet }
             switch item.progressMode {

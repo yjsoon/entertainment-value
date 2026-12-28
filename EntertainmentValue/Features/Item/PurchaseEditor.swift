@@ -25,22 +25,6 @@ struct PurchaseDraft {
             homeRate: purchase.homeRate, date: purchase.date, shopID: purchase.serviceID
         )
     }
-
-    /// Writes the draft into an existing purchase, or a new one.
-    func apply(to purchase: Purchase?, itemID: UUID, in context: ModelContext) {
-        if let purchase {
-            purchase.amount = amount
-            purchase.currencyCode = currencyCode
-            purchase.homeRate = homeRate
-            purchase.date = date
-            purchase.serviceID = shopID
-        } else {
-            context.insert(Purchase(
-                itemID: itemID, serviceID: shopID, amount: amount,
-                currencyCode: currencyCode, homeRate: homeRate, date: date
-            ))
-        }
-    }
 }
 
 /// Asks what you paid for something you bought outright. Nothing is stored

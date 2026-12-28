@@ -20,6 +20,8 @@ struct ItemEditor: View {
     @State private var status = ItemStatus.active
     @State private var lengthText = ""
     @State private var pageCountText = ""
+    @State private var loadedLengthText = ""
+    @State private var loadedPageCountText = ""
     @State private var editingPurchase = false
     /// A price typed in this visit, saved with everything else.
     @State private var pendingPurchase: PurchaseDraft?
@@ -44,8 +46,8 @@ struct ItemEditor: View {
             VStack(alignment: .leading, spacing: 12) {
                 topBar
                 header
-                if item.kind.isPaged { progressCard }
-                if item.kind == .film || item.kind.isEpisodic { lengthCard }
+                if item.hasKnownKind, item.kind.isPaged { progressCard }
+                if item.hasKnownKind, item.kind.hasLength { lengthCard }
                 sourceCard
                 statusCard
                 historyCard
@@ -66,7 +68,7 @@ struct ItemEditor: View {
             PurchaseEditor(existing: shownPurchase) { pendingPurchase = $0 }
         }
         .sheet(item: $ratingTarget) { log in
-            RatingSheet(log: log)
+            RatingSheet(log: log, editsTime: !log.backdated && item.hasKnownKind)
         }
         .confirmationDialog("Remove \(item.title) and its history?", isPresented: $confirmingDelete, titleVisibility: .visible) {
             Button("Remove", role: .destructive) {
@@ -203,7 +205,7 @@ struct ItemEditor: View {
     }
 
     private var lengthCard: some View {
-        Card(title: item.kind == .film ? "Running time" : "Typical episode") {
+        Card(title: item.kind == .film ? "Running time" : item.kind == .music ? "Album length" : "Typical episode") {
             HStack {
                 TextField("Minutes", text: $lengthText)
                     .keyboardType(.numberPad)
@@ -284,14 +286,15 @@ struct ItemEditor: View {
                                 if let rating = log.rating {
                                     Text(Stars.text(rating)).foregroundStyle(item.kind.color)
                                 }
-                                Text(detail(log))
+                                Text(rowDetail(log))
                                     .font(.subheadline)
                                     .foregroundStyle(Theme.muted)
                             }
                             .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
-                        .accessibilityHint("Rate or add a note")
+                        .accessibilityHint(log.backdated ? "Rate or add a note" : "Change the time, rate or add a note")
+                        .accessibilityIdentifier("historyDay")
                         Button {
                             logToRemove = log
                         } label: {
@@ -326,6 +329,8 @@ struct ItemEditor: View {
         case .book, .comic: "Reading"
         case .film, .tv: "Watching"
         case .game: "Playing"
+        case .music: "Listening"
+        case .other: "Doing"
         case .podcast: "Listening"
         }
     }
@@ -372,7 +377,7 @@ struct ItemEditor: View {
         let days = Set(logs.map { Calendar.current.startOfDay(for: $0.date) }).count
         let dayText = days == 1 ? "1 day" : "\(days) days"
         let minutes = item.totalMinutes
-        return minutes > 0 ? "\(dayText) \u{00B7} about \(minutes.hoursLabel)" : dayText
+        return minutes > 0 ? "\(dayText) \u{00B7} \(minutes.hoursLabel(guessed: item.hoursMostlyGuessed))" : dayText
     }
 
     private func dayLabel(_ date: Date) -> String {
@@ -383,6 +388,16 @@ struct ItemEditor: View {
             return date.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated))
         }
         return date.formatted(.dateTime.day().month(.abbreviated).year())
+    }
+
+    /// What the day held, then how long it took, with "~" for a guess.
+    private func rowDetail(_ log: Log) -> String {
+        let text = detail(log)
+        // A timed game session already says how long.
+        let timeShown = item.kind.isSessional && log.durationSource == .measured && log.kind != .finished
+        guard !log.backdated, log.minutes > 0, !timeShown else { return text }
+        let time = log.minutes.hoursLabel(guessed: log.durationSource == .estimated)
+        return text.isEmpty ? time : "\(text) \u{00B7} \(time)"
     }
 
     private func detail(_ log: Log) -> String {
@@ -396,7 +411,7 @@ struct ItemEditor: View {
             previousPage: item.page(before: log.date),
             minutes: log.minutes,
             measured: log.durationSource == .measured
-        ) ?? (item.kind == .film ? "watched some" : item.kind == .game ? "played" : "")
+        ) ?? (item.kind == .film ? "watched some" : item.kind.isSessional ? item.kind.sessionWord : "")
     }
 
     private func load() {
@@ -407,13 +422,15 @@ struct ItemEditor: View {
         status = item.status
         lengthText = item.runtimeMinutes.map(String.init) ?? ""
         pageCountText = item.pageCount.map(String.init) ?? ""
+        loadedLengthText = lengthText
+        loadedPageCountText = pageCountText
         // A service or free reason kept alongside a price wins, so saving
         // again doesn't quietly drop it.
         if let id = item.serviceID {
             source = .service(id)
         } else if let reason = item.freeReason {
             source = .free(reason)
-        } else if !purchases.isEmpty {
+        } else if item.bought || !purchases.isEmpty {
             source = .bought
         } else {
             source = .none
@@ -440,40 +457,46 @@ struct ItemEditor: View {
     }
 
     private func save(removingPurchases: Bool) {
+        // One save for the whole edit, so a failure leaves nothing half done.
+        var library = library
+        library.autosave = false
         do {
-            let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
-            if !trimmed.isEmpty, trimmed != item.title { item.title = trimmed }
-            if item.kind.isPaged {
-                // Lengths first, while days are still read in the old units.
-                let pages = Int(pageCountText.trimmingCharacters(in: .whitespaces)).flatMap { $0 > 0 ? $0 : nil }
-                try library.setLengths(runtime: item.runtimeMinutes, pageCount: pages, for: item)
-                if mode != item.progressMode { try library.setProgressMode(mode, for: item) }
-            }
-            if item.kind == .film || item.kind.isEpisodic {
-                let runtime = Int(lengthText.trimmingCharacters(in: .whitespaces)).flatMap { $0 > 0 ? $0 : nil }
-                try library.setLengths(runtime: runtime, pageCount: item.pageCount, for: item)
+            try library.rename(item, to: title)
+            // Unknown media read as film through `kind`; skip length rewrites
+            // so rename, source and status can still be saved.
+            // Lengths are saved only when edited, so one that arrived from
+            // the catalogue while this was open isn't cleared.
+            if item.hasKnownKind {
+                if item.kind.isPaged, pageCountText != loadedPageCountText {
+                    // Lengths first, while days are still read in the old units.
+                    let pages = Int(pageCountText.trimmingCharacters(in: .whitespaces)).flatMap { $0 > 0 ? $0 : nil }
+                    try library.setLengths(runtime: item.runtimeMinutes, pageCount: pages, for: item)
+                }
+                if item.kind.isPaged, mode != item.progressMode { try library.setProgressMode(mode, for: item) }
+                if item.kind.hasLength, lengthText != loadedLengthText {
+                    let runtime = Int(lengthText.trimmingCharacters(in: .whitespaces)).flatMap { $0 > 0 ? $0 : nil }
+                    try library.setLengths(runtime: runtime, pageCount: item.pageCount, for: item)
+                }
             }
             if source != loadedSource {
                 switch source {
-                case .none, .bought:
-                    try library.setService(nil, freeReason: nil, for: item)
-                case let .service(id):
-                    try library.setService(id, freeReason: nil, for: item)
-                case let .free(reason):
-                    try library.setService(nil, freeReason: reason, for: item)
+                case .none: try library.setPaid(.unknown, for: item)
+                case .bought: try library.setPaid(.bought(), for: item)
+                case let .service(id): try library.setPaid(.service(id), for: item)
+                case let .free(reason): try library.setPaid(.free(reason), for: item)
                 }
             }
             if source == .bought, let pendingPurchase {
-                pendingPurchase.apply(to: purchases.last, itemID: item.id, in: context)
+                try library.savePurchase(pendingPurchase, replacing: purchases.last, for: item)
             }
             if removingPurchases {
-                for purchase in purchases { context.delete(purchase) }
+                try library.deletePurchases(of: item)
             }
             try library.setStatus(status, for: item)
-            item.updatedAt = .now
-            try context.save()
+            try library.save()
             dismiss()
         } catch {
+            context.rollback()
             errorMessage = error.localizedDescription
         }
     }

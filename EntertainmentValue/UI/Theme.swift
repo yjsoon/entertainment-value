@@ -23,6 +23,8 @@ enum Theme {
         case .game: dynamic(light: (0.133, 0.588, 0.510), dark: (0.239, 0.702, 0.616))
         case .tv: dynamic(light: (0.341, 0.412, 0.780), dark: (0.514, 0.580, 0.918))
         case .book: dynamic(light: (0.624, 0.459, 0.780), dark: (0.718, 0.588, 0.871))
+        case .music: dynamic(light: (0.835, 0.384, 0.580), dark: (0.906, 0.506, 0.678))
+        case .other: dynamic(light: (0.584, 0.533, 0.475), dark: (0.702, 0.655, 0.600))
         }
     }
 
@@ -33,7 +35,7 @@ enum Theme {
         let white: (CGFloat, CGFloat, CGFloat) = (1, 1, 1)
         switch kind {
         case .tv: return dynamic(light: white, dark: deepInk)
-        case .book, .comic, .film, .podcast, .game: return dynamic(light: deepInk, dark: deepInk)
+        case .book, .comic, .film, .podcast, .game, .music, .other: return dynamic(light: deepInk, dark: deepInk)
         }
     }
 
@@ -97,5 +99,10 @@ nonisolated extension Double {
         let hours = rounded / 60
         let minutes = rounded % 60
         return minutes == 0 ? "\(hours)h" : "\(hours)h \(minutes)m"
+    }
+
+    /// The same, with a "~" in front when the hours are mostly guesses.
+    func hoursLabel(guessed: Bool) -> String {
+        (guessed ? "~" : "") + hoursLabel
     }
 }

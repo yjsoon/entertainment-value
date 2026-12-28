@@ -27,6 +27,14 @@ final class Log {
     /// A finish recorded for something done before you started logging. It
     /// carries no hours and stays out of the day-by-day views.
     var backdated: Bool = false
+    /// Who wrote it: you in the app, an agent, or an import.
+    var originRaw: String = LogOrigin.you.rawValue
+    /// True when the service or free reason was named rather than guessed
+    /// from the service last used. Older logs read as guessed.
+    var serviceChosen: Bool = false
+    /// Bought outright, with no service or free reason. Tells a bought day
+    /// apart from one nobody said anything about.
+    var bought: Bool = false
     var item: Item?
 
     init(
@@ -67,6 +75,22 @@ final class Log {
         set { durationSourceRaw = newValue.rawValue }
     }
 
+    var origin: LogOrigin {
+        get { LogOrigin(rawValue: originRaw) ?? .you }
+        set { originRaw = newValue.rawValue }
+    }
+
+    /// A service, free reason or purchase that nobody named.
+    var serviceGuessed: Bool { paid.guessed }
+
+    /// What this day's hours count against.
+    var paid: Payment {
+        if let serviceID { return .service(serviceID, guessed: !serviceChosen) }
+        if let freeReason { return .free(freeReason, guessed: !serviceChosen) }
+        if bought { return .bought(guessed: !serviceChosen) }
+        return .unknown
+    }
+
     var freeReason: FreeReason? {
         get { freeReasonRaw.flatMap(FreeReason.init(rawValue:)) }
         set { freeReasonRaw = newValue?.rawValue }
@@ -90,11 +114,25 @@ final class Log {
             minutes: minutes,
             source: durationSource,
             serviceID: serviceID,
-            purchaseItemID: nil,
+            purchaseItemID: bought ? item.id : nil,
             freeReason: freeReason,
-            rating: rating,
+            rating: runRating,
             kind: item.kind,
-            finishedSomething: kind == .finished
+            finishedSomething: kind == .finished,
+            itemID: item.id
         )
+    }
+
+    /// The rating that covers this day: the one on the finish that ends its
+    /// watch, read or playthrough, so every hour of it counts, not only the
+    /// last day's. A day not yet finished keeps its own, if it has one.
+    var runRating: Double? {
+        guard kind != .finished, let item else { return rating }
+        let finish = (item.logs ?? [])
+            .filter { $0.kind == .finished && $0.date > date }
+            .min { $0.date < $1.date }
+        // A finish from before you started logging ends no logged days.
+        guard let finish, !finish.backdated else { return rating }
+        return finish.rating ?? rating
     }
 }

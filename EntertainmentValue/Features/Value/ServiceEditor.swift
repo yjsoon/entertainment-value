@@ -36,6 +36,7 @@ struct ServiceEditor: View {
     @State private var cancelledAt = Date.now
     @State private var priceChangedFrom = Date.now
     @State private var confirmingDelete = false
+    @State private var saveError: String?
 
     private var existing: Service? {
         if case let .edit(service) = target { return service }
@@ -111,6 +112,11 @@ struct ServiceEditor: View {
             .confirmationDialog("Delete this service? Logs keep their hours but lose the link.", isPresented: $confirmingDelete, titleVisibility: .visible) {
                 Button("Delete", role: .destructive) { delete() }
             }
+            .alert("Couldn't save", isPresented: Binding(get: { saveError != nil }, set: { if !$0 { saveError = nil } })) {
+                Button("OK", role: .cancel) {}
+            } message: {
+                Text(saveError ?? "")
+            }
             .onAppear(perform: load)
         }
     }
@@ -144,14 +150,15 @@ struct ServiceEditor: View {
 
     private func save() {
         guard isValid else { return }
-        let service: Service
-        if let existing {
-            service = existing
-        } else {
-            service = Service(name: name)
-            context.insert(service)
+        do {
+            try Library(context: context).saveService(existing, named: name) { apply(to: $0) }
+            dismiss()
+        } catch {
+            saveError = error.localizedDescription
         }
-        service.name = name.trimmingCharacters(in: .whitespaces)
+    }
+
+    private func apply(to service: Service) {
         service.kind = kind
         service.primaryKind = primaryKind
         service.cycle = cycle
@@ -177,8 +184,6 @@ struct ServiceEditor: View {
                 service.setPrice(PricePoint(from: from, amount: amount, currencyCode: code, homeRate: effectiveRate))
             }
         }
-        try? context.save()
-        dismiss()
     }
 
     private func delete() {

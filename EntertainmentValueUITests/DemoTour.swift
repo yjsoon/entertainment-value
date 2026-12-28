@@ -62,10 +62,29 @@ final class DemoTour: XCTestCase {
         pause(2.5)
         relaunchIfNeeded()
 
-        // The edit screen for a book, from today's covers in the feed.
+        // The first day logged on something nobody has placed asks where
+        // it's from. Netflix was only a guess.
+        pause(1.5)
+        tap(element("source.Netflix"))
+        pause(2)
+
+        // The edit screen for a book, from today's covers in the feed. Each
+        // day shows how long it took, "~" for a guess; tap one to set it.
         tap(element("thumb.Piranesi"))
         pause(2.5)
         app.swipeUp()
+        pause(2)
+        tap(element("historyDay"))
+        pause(2)
+        let stepper = app.steppers["timeStepper"].firstMatch
+        if stepper.waitForExistence(timeout: 3) {
+            for _ in 0..<3 {
+                stepper.buttons.element(boundBy: 1).tap()
+                pause(0.6)
+            }
+        }
+        pause(1)
+        tap(element("ratingSave"))
         pause(2)
         app.swipeDown()
         pause(1)
@@ -105,11 +124,20 @@ final class DemoTour: XCTestCase {
         tap(element("recap.done"))
         pause(1.5)
 
-        // Value: what each service cost per hour this month.
+        // Value: what each service cost per hour this month, and the hours
+        // linked to nothing, which can be sorted out from here.
         tap(tab("Value"))
         pause(4)
         app.swipeUp()
         pause(2.5)
+        tap(element("unlinkedLine"))
+        pause(2)
+        tap(element("unlinked.The Bee Sting"))
+        pause(2)
+        tap(element("source.library"))
+        pause(2)
+        tap(app.buttons["Done"].firstMatch)
+        pause(1.5)
         app.swipeDown()
         pause(1)
 
