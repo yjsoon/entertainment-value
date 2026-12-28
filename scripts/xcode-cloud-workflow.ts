@@ -17,7 +17,7 @@
 // Without --apply it prints the current state and what it would change. The
 // BETA_* values are the owner's and stay out of the repository; unset ones
 // keep what App Store Connect already has. --submit adds the newest build to
-// "EVal Public" and submits it for Beta App Review, for the first build or
+// "EVal Public" and submits it for Beta App Review (with --apply), for the first build or
 // when the post-action is missing. Needs a Tinkertanker (PQ6U5ESLN2) key with
 // Admin or App Manager access, the app record, and a Xcode Cloud product for
 // the app, which only Xcode onboarding can create (docs/testflight.md).
@@ -227,6 +227,7 @@ console.log(`Newest build ${build?.attributes.version}: ${build?.attributes.proc
 if (submit) {
   if (state !== "READY_FOR_BETA_SUBMISSION") console.log("submit: newest build is not ready for Beta App Review submission; nothing to do");
   else if (missing.length || !external) console.error("blocked: fill in the test information and external group above first");
+  else if (!apply) console.log(`submit: would add build ${build.attributes.version} to ${EXTERNAL_GROUP} and submit it for Beta App Review (pass --apply)`);
   else {
     await asc("POST", `/v1/betaGroups/${external.id}/relationships/builds`, { data: [{ type: "builds", id: build.id }] });
     const sub = await asc("POST", "/v1/betaAppReviewSubmissions", { data: { type: "betaAppReviewSubmissions", relationships: { build: { data: { type: "builds", id: build.id } } } } });

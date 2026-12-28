@@ -33,7 +33,7 @@ ASC_KEY_ID=... ASC_ISSUER_ID=... ASC_PRIVATE_KEY_PATH=/path/AuthKey.p8 \
   bun scripts/xcode-cloud-workflow.ts [--apply] [--submit]
 ```
 
-The `BETA_*` values are the owner's feedback address and Beta App Review contact. They stay out of the repository; when one is unset, the script keeps what App Store Connect already has, and lists any that Beta App Review still needs. `--submit` adds the newest build to `EVal Public` and submits it for Beta App Review when it is ready. Use it for a build that missed the post-action.
+The `BETA_*` values are the owner's feedback address and Beta App Review contact. They stay out of the repository; when one is unset, the script keeps what App Store Connect already has, and lists any that Beta App Review still needs. `--submit --apply` adds the newest build to `EVal Public` and submits it for Beta App Review when it is ready; `--submit` alone only says what it would do. Use it for a build that missed the post-action.
 
 The API does not expose Xcode Cloud post-actions or environment variables, so the script only writes the workflow when one of its own fields differs. Whether a rewrite keeps them is untested, so after any run that writes the workflow, check the post-action and both secret variables are still there. It needs a Tinkertanker key with Admin or App Manager access.
 
@@ -44,9 +44,9 @@ The App Store Connect API cannot create an app record, an Xcode Cloud product or
 1. Merge this setup to `main`. The workflow builds `main`, and Xcode reads the bundle ID from the project it has open.
 2. The app record exists: `Entertainment Value`, app `6853148579`, English (U.K.), SKU `entertainment-value`, full access.
 3. In Xcode 26.6 or newer, open `EntertainmentValue.xcodeproj` from `main`, choose **Integrate > Create Workflow…**, select the `EntertainmentValue` app with team Tinkertanker, and grant Xcode Cloud access to `yjsoon/entertainment-value` when asked. On GitHub, add it to the Xcode Cloud app's selected repositories and keep `yjsoon/halation` there. Finish with **Close**, not **Start First Build**, then disable the **Default** workflow Xcode created, because it builds on every push.
-4. Run `bun scripts/xcode-cloud-workflow.ts --apply` with a Tinkertanker key and the `BETA_*` values. It stops with `blocked:` until step 3 is done. It creates both groups, so don't create them by hand: an internal group made without access to all builds stops the script. This turns on the daily build at 03:00, so run it only when the app is ready for testers, and do step 5 straight after.
+4. Run `bun scripts/xcode-cloud-workflow.ts --apply` with a Tinkertanker key and the `BETA_*` values. It stops with `blocked:` until step 3 is done. It creates `EVal Public`, and creates `EVal Internal` unless the app already has an internal group with access to all builds, which it reuses and names in its output. Don't create the groups by hand: an internal group made without access to all builds stops the script. This turns on the daily build at 03:00, so run it only when the app is ready for testers, and do step 5 straight after.
 5. In App Store Connect (**Xcode Cloud > Manage Workflows**), edit **Daily TestFlight**: add the secret environment variables `TMDB_READ_ACCESS_TOKEN` and `RAWG_API_KEY`, and under **Post-Actions** add **TestFlight External Testing** with the group `EVal Public`.
-6. Add internal testers, starting with YJ, to `EVal Internal`.
+6. Add internal testers, starting with YJ, to the internal group the script names (`EVal Internal` unless it reused another).
 7. Once the first build is in TestFlight, run the script with `--apply` again to turn on the public link.
 
 The TestFlight app is a different app from any copy installed from Xcode under the old bundle ID `com.yjsoon.whatfun`. It starts empty, and the old copy keeps its own data, so keep the old one until its data has been moved across.
