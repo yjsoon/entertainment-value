@@ -9,7 +9,7 @@ Entertainment Value ships to TestFlight the same way as Halation: one Xcode Clou
 | Source | `main` of `yjsoon/entertainment-value` |
 | Start | Daily at 03:00 Asia/Singapore, plus manual start on `main` |
 | Action | Archive `EntertainmentValue` (`EntertainmentValue.xcodeproj`) for any iOS device, clean build |
-| Xcode | Xcode 26.6. Xcode 27 does not compile the app yet: it rejects `PetalShape`'s `Shape` conformance in `UI/Flower.swift`. Apple has said uploads need the iOS 27 SDK from April 2027, so that needs fixing before then |
+| Xcode | Xcode 27.2, the same as Halation. Apple requires the iOS 27 SDK for uploads from April 2027 |
 | Distribution | `APP_STORE_ELIGIBLE` (TestFlight and App Store), so builds can reach external testers. Nothing submits them for App Store review or release |
 | Internal testers | `EVal Internal`, which has access to all builds and gets each one once it has processed |
 | External testers | `EVal Public`, joined through its public link. Apple only allows the link once a build is in TestFlight, so the script turns it on in a later run. A **TestFlight External Testing** post-action adds each build to the group and submits it for Beta App Review |
@@ -43,7 +43,7 @@ The App Store Connect API cannot create an app record, an Xcode Cloud product or
 
 1. Merge this setup to `main`. The workflow builds `main`, and Xcode reads the bundle ID from the project it has open.
 2. The app record exists: `Entertainment Value`, app `6853148579`, English (U.K.), SKU `entertainment-value`, full access.
-3. In Xcode 26.6 or newer, open `EntertainmentValue.xcodeproj` from `main`, choose **Integrate > Create Workflow…**, select the `EntertainmentValue` app with team Tinkertanker, and grant Xcode Cloud access to `yjsoon/entertainment-value` when asked. On GitHub, add it to the Xcode Cloud app's selected repositories and keep `yjsoon/halation` there. Finish with **Close**, not **Start First Build**, then disable the **Default** workflow Xcode created, because it builds on every push.
+3. In Xcode 27.2 or newer, open `EntertainmentValue.xcodeproj` from `main`, choose **Integrate > Create Workflow…**, select the `EntertainmentValue` app with team Tinkertanker, and grant Xcode Cloud access to `yjsoon/entertainment-value` when asked. On GitHub, add it to the Xcode Cloud app's selected repositories and keep `yjsoon/halation` there. Finish with **Close**, not **Start First Build**, then disable the **Default** workflow Xcode created, because it builds on every push.
 4. Run `bun scripts/xcode-cloud-workflow.ts --apply` with a Tinkertanker key and the `BETA_*` values. It stops with `blocked:` until step 3 is done. It creates `EVal Public`, and creates `EVal Internal` unless the app already has an internal group with access to all builds, which it reuses and names in its output. Don't create the groups by hand: an internal group made without access to all builds stops the script. This turns on the daily build at 03:00, so run it only when the app is ready for testers, and do step 5 straight after.
 5. In App Store Connect (**Xcode Cloud > Manage Workflows**), edit **Daily TestFlight**: add the secret environment variables `TMDB_READ_ACCESS_TOKEN` and `RAWG_API_KEY`, and under **Post-Actions** add **TestFlight External Testing** with the group `EVal Public`.
 6. Add internal testers, starting with YJ, to the internal group the script names (`EVal Internal` unless it reused another).
@@ -55,4 +55,4 @@ The TestFlight app is a different app from any copy installed from Xcode under t
 
 Agents may run the script without `--apply` to inspect state. Applying it, `--submit`, starting builds, changing testers or groups, and changing the beta description or review notes need an explicit request. Submitting for App Store review or release is never part of this workflow.
 
-Signed archives on a Mac satellite cannot use a new development certificate, because the team is at Apple's limit. Archive with `CODE_SIGNING_ALLOWED=NO` and Xcode 26.6, then export with method `app-store-connect`, automatic signing, `-allowProvisioningUpdates` and the API key: Xcode signs the export with a cloud-managed Apple Distribution certificate. The app has no entitlements file, so nothing is lost by archiving unsigned.
+Signed archives on a Mac satellite cannot use a new development certificate, because the team is at Apple's limit. Archive with `CODE_SIGNING_ALLOWED=NO` and Xcode 27.2, then export with method `app-store-connect`, automatic signing, `-allowProvisioningUpdates` and the API key: Xcode signs the export with a cloud-managed Apple Distribution certificate. The app has no entitlements file, so nothing is lost by archiving unsigned.

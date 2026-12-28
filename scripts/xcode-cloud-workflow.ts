@@ -27,9 +27,7 @@ import { readFileSync } from "node:fs";
 const BUNDLE_ID = "com.tinkertanker.entertainment-value";
 const REPO = { owner: "yjsoon", name: "entertainment-value" };
 const WORKFLOW_NAME = "Daily TestFlight";
-// The newest Xcode 26 Xcode Cloud offers. Xcode 27 rejects PetalShape's Shape
-// conformance in UI/Flower.swift under Swift 6.
-const XCODE = "Xcode 26.6";
+const XCODE = "Xcode 27.2";
 const SCHEDULE = { frequency: "DAILY", hour: 3, minute: 0, timezone: "Asia/Singapore" };
 const INTERNAL_GROUP = "EVal Internal";
 const EXTERNAL_GROUP = "EVal Public";
